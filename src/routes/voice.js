@@ -4,7 +4,7 @@ const twilio = require('twilio');
 const router = express.Router();
 
 const { getSession, clearSession } = require('../lib/session');
-const { gatherOpts, saySSML } = require('../lib/twilio');
+const { gatherOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
@@ -49,7 +49,7 @@ async function finalizeOrderAndHangup({ twiml, session, callSid, pathLabel, log,
     H.closers
   )}`;
 
-  saySSML(twiml, closingLine, { rate: '90%', session });
+  await sayWithElevenLabs(twiml, closingLine, { rate: '90%', session, callSid });
   session.messages.push({ role: 'assistant', content: closingLine });
   twiml.hangup();
 
@@ -75,12 +75,12 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const twiml = new twilio.twiml.VoiceResponse();
   const gather = twiml.gather(gatherOpts(session));
 
-  saySSML(
+  await sayWithElevenLabs(
     gather,
     `${pick(
       H.openers
-    )} <break time="250ms"/> I can speak English, Spanish, and Chinese. What language would you like to use today?`,
-    { rate: '92%', session }
+    )} I can speak English, Spanish, and Chinese. What language would you like to use today?`,
+    { rate: '92%', session, callSid }
   );
 
   res.type('text/xml').send(twiml.toString());
@@ -103,7 +103,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // No speech detected
   if (!speech) {
     const gather = twiml.gather(gatherOpts(session));
-    saySSML(gather, repairLine(), { session });
+    await sayWithElevenLabs(gather, repairLine(), { session, callSid });
     log({ path: 'no_speech' });
     return res.type('text/xml').send(twiml.toString());
   }
@@ -130,7 +130,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         reply = `Perfect, I'll help you in ${langName}. What can I get started for you?`;
       }
 
-      saySSML(gather, reply, { rate: '92%', session });
+      await sayWithElevenLabs(gather, reply, { rate: '92%', session, callSid });
       session.messages.push({ role: 'assistant', content: reply });
 
       log({ path: 'set_language', lang: detected });
@@ -138,7 +138,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     } else {
       const gather = twiml.gather(gatherOpts(session));
       const reply = "Sorry, I didn't catch that. You can say English, Spanish, or Chinese.";
-      saySSML(gather, reply, { session });
+      await sayWithElevenLabs(gather, reply, { session, callSid });
       session.messages.push({ role: 'assistant', content: reply });
 
       log({ path: 'ask_language_again' });
@@ -161,7 +161,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       switchReply = 'No problem, we can continue in English. What would you like to order or change?';
     }
 
-    saySSML(gather, switchReply, { rate: '92%', session });
+    await sayWithElevenLabs(gather, switchReply, { rate: '92%', session, callSid });
     session.messages.push({ role: 'assistant', content: switchReply });
 
     log({ path: 'switch_language', lang: maybeSwitch });
@@ -180,7 +180,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     } else {
       reply = 'I can speak English, Spanish, and Chinese. Which language would you like to use?';
     }
-    saySSML(gather, reply, { rate: '92%', session });
+    await sayWithElevenLabs(gather, reply, { rate: '92%', session, callSid });
     session.messages.push({ role: 'assistant', content: reply });
 
     log({ path: 'language_question' });
@@ -221,7 +221,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       });
 
       const gather = twiml.gather(gatherOpts(session));
-      saySSML(gather, reply, { session });
+      await sayWithElevenLabs(gather, reply, { session, callSid });
       session.messages.push({ role: 'assistant', content: reply });
 
       log({ path: 'fast_continue' });
@@ -238,7 +238,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     });
 
     const gather = twiml.gather(gatherOpts(session));
-    saySSML(gather, fallbackReply, { session });
+    await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
     session.messages.push({ role: 'assistant', content: fallbackReply });
 
     log({ path: 'router_only' });
@@ -257,7 +257,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   if (result?.timeout) {
     const gather = twiml.gather(gatherOpts(session));
     const hedge = repairLine();
-    saySSML(gather, hedge, { session });
+    await sayWithElevenLabs(gather, hedge, { session, callSid });
     session.messages.push({ role: 'assistant', content: hedge });
 
     log({ path: 'llm_timeout_hedge' });
@@ -274,17 +274,17 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       });
 
       const gather = twiml.gather(gatherOpts(session));
-      saySSML(gather, fallbackReply, { session });
+      await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
       session.messages.push({ role: 'assistant', content: fallbackReply });
 
       log({ path: 'error_openai_429_backoff' });
       return res.type('text/xml').send(twiml.toString());
     }
 
-    saySSML(
+    await sayWithElevenLabs(
       twiml,
       "Sorry, I'm having trouble right now. Please try again later.",
-      { session }
+      { session, callSid }
     );
     session.messages.push({
       role: 'assistant',
@@ -303,7 +303,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   if (!parsed.success) {
     const gather = twiml.gather(gatherOpts(session));
     const fallback = 'Got it—could you repeat that just once more?';
-    saySSML(gather, fallback, { session });
+    await sayWithElevenLabs(gather, fallback, { session, callSid });
     session.messages.push({ role: 'assistant', content: fallback });
 
     log({ path: 'llm_parse_error', error: parsed.error });
@@ -370,7 +370,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const reply = composeReply({ lead, ask: null, upsell: ups });
 
     const gather = twiml.gather(gatherOpts(session));
-    saySSML(gather, reply, { session });
+    await sayWithElevenLabs(gather, reply, { session, callSid });
     session.messages.push({ role: 'assistant', content: reply });
 
     log({ path: 'llm_continue', openai_ms: dur_ms });
