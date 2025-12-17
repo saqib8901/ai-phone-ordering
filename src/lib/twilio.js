@@ -2,6 +2,8 @@
 const { getLanguage, DEFAULT_LANG_KEY } = require('./language');
 const { sanitizeSSML } = require('./validators');
 
+const USE_ELEVENLABS = process.env.USE_ELEVENLABS === 'true';
+
 /**
  * Get Twilio gather options for a session
  * @param {Object} session - Session object
@@ -23,16 +25,25 @@ function gatherOpts(session) {
 }
 
 /**
- * Say text with SSML formatting
+ * Say text with SSML formatting (Polly) or play audio (ElevenLabs)
  * @param {Object} target - Twilio response or gather object
  * @param {string} text - Text to say
  * @param {Object} opts - Options
  * @param {string} opts.rate - Speech rate (e.g., "94%")
  * @param {Object} opts.session - Session object
  * @param {string} opts.overrideVoice - Override voice
+ * @param {string} opts.audioUrl - Pre-generated audio URL (for ElevenLabs)
  */
 function saySSML(target, text, opts = {}) {
-  const { rate = '94%', session, overrideVoice } = opts;
+  const { rate = '94%', session, overrideVoice, audioUrl } = opts;
+
+  // If ElevenLabs audio URL provided, use it
+  if (USE_ELEVENLABS && audioUrl) {
+    target.play(audioUrl);
+    return;
+  }
+
+  // Fallback to Polly SSML
   const langKey = session?.langKey || DEFAULT_LANG_KEY;
   const lang = getLanguage(langKey);
   const voice = overrideVoice || lang.voice;
@@ -43,7 +54,51 @@ function saySSML(target, text, opts = {}) {
   );
 }
 
+/**
+ * Say text with optional ElevenLabs pre-generation
+ * @param {Object} target - Twilio response or gather object
+ * @param {string} text - Text to say
+ * @param {Object} opts - Options
+ * @param {string} opts.callSid - Call SID for audio generation
+ * @param {Object} opts.session - Session object
+ * @returns {Promise<void>}
+ */
+async function sayWithElevenLabs(target, text, opts = {}) {
+  if (!USE_ELEVENLABS) {
+    saySSML(target, text, opts);
+    return;
+  }
+
+  const { callSid, session } = opts;
+  const elevenlabs = require('../services/elevenlabs');
+  const path = require('path');
+
+  if (!elevenlabs.isConfigured()) {
+    console.warn('ElevenLabs not configured, falling back to Polly');
+    saySSML(target, text, opts);
+    return;
+  }
+
+  try {
+    const audioDir = path.join(__dirname, '../../audio-responses');
+    const audioUrl = await elevenlabs.generateSpeech(text, callSid, audioDir);
+
+    if (audioUrl) {
+      // Use full URL for Twilio
+      const baseUrl = process.env.BASE_URL || 'https://your-app.onrender.com';
+      target.play(`${baseUrl}${audioUrl}`);
+    } else {
+      // Fallback to Polly
+      saySSML(target, text, opts);
+    }
+  } catch (err) {
+    console.error('ElevenLabs error, falling back to Polly:', err.message);
+    saySSML(target, text, opts);
+  }
+}
+
 module.exports = {
   gatherOpts,
-  saySSML
+  saySSML,
+  sayWithElevenLabs
 };
