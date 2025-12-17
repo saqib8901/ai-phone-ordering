@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: ai-phone-ordering
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server-new.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_PATH
+        value: /opt/render/project/src/data/customers.db
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: TTS_MODEL
+        value: gpt-4o-mini-tts
+      - key: TTS_VOICE
+        value: alloy
+      - key: FAST_ROUTER_ENABLED
+        value: true
+      - key: HOSPITALITY_STYLE
+        value: cheerful
+      - key: OPENAI_TIMEOUT_MS
+        value: 2500
+      - key: BUSY_MODE
+        value: normal
+      # IMPORTANT: Add these in Render dashboard as they're secrets
+      # - OPENAI_API_KEY
+      # - SQUARE_ACCESS_TOKEN
+      # - SQUARE_LOCATION_ID
+      # - TWILIO_VALIDATE
+    disk:
+      name: database
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1
