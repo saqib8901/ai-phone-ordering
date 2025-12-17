@@ -2,12 +2,12 @@
   "en": {
     "code": "en-US",
     "name": "English",
-    "voice": "Polly.Joanna"
+    "voice": "Polly.Matthew-Neural"
   },
   "es": {
     "code": "es-ES",
     "name": "Spanish",
-    "voice": "Polly.Lupe"
+    "voice": "Polly.Lucia-Neural"
   },
   "zh": {
     "code": "zh-CN",
