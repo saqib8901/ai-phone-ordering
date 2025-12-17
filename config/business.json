@@ -1,0 +1,17 @@
+{
+  "name": "Pizza Restaurant",
+  "address": "123 Main Street",
+  "hours": "11am to 10pm daily",
+  "eta": {
+    "pickup": {
+      "normal": { "min": 15, "max": 25 },
+      "busy": { "min": 25, "max": 35 }
+    },
+    "delivery": {
+      "normal": { "min": 30, "max": 45 },
+      "busy": { "min": 40, "max": 55 }
+    }
+  },
+  "specialItem": "spicy wings",
+  "maxSentenceLength": 95
+}

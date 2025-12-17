@@ -1,0 +1,36 @@
+{
+  "cheerful": {
+    "openers": [
+      "Hi there—thanks for calling!",
+      "Welcome! Awesome to hear from you.",
+      "Hey! Thanks for calling in!"
+    ],
+    "acks": ["Great choice.", "You got it.", "Perfect!", "Absolutely.", "Sounds delicious."],
+    "followUps": [
+      "Anything else I can add?",
+      "Would you like any drinks or sides?",
+      "Want to make it a combo?"
+    ],
+    "closers": ["Thanks so much!", "Appreciate you!", "You're all set—thank you!"]
+  },
+  "calm": {
+    "openers": ["Hello, thanks for calling.", "Welcome. How can I help today?", "Hi—glad to assist."],
+    "acks": ["Certainly.", "Understood.", "Noted.", "Okay."],
+    "followUps": ["Anything else today?", "Would you like a drink or side?", "Can I add anything more?"],
+    "closers": ["Thank you.", "Much appreciated.", "All set—thanks."]
+  },
+  "upscale": {
+    "openers": [
+      "Good day—thank you for calling.",
+      "Welcome. It's a pleasure to assist.",
+      "Hello—how may I serve you today?"
+    ],
+    "acks": ["Excellent.", "Very good.", "Of course.", "Absolutely."],
+    "followUps": [
+      "May I offer a side or beverage?",
+      "Would you care for a dessert or drink?",
+      "Shall I add anything else?"
+    ],
+    "closers": ["Thank you for choosing us.", "We appreciate your call.", "Delighted to assist."]
+  }
+}

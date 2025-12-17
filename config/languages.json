@@ -1,0 +1,37 @@
+{
+  "en": {
+    "code": "en-US",
+    "name": "English",
+    "voice": "Polly.Joanna"
+  },
+  "es": {
+    "code": "es-ES",
+    "name": "Spanish",
+    "voice": "Polly.Lupe"
+  },
+  "zh": {
+    "code": "zh-CN",
+    "name": "Chinese",
+    "voice": "Polly.Zhiyu"
+  },
+  "hi": {
+    "code": "hi-IN",
+    "name": "Hindi",
+    "voice": "Polly.Aditi"
+  },
+  "ru": {
+    "code": "ru-RU",
+    "name": "Russian",
+    "voice": "Polly.Tatyana"
+  },
+  "ar": {
+    "code": "ar-SA",
+    "name": "Arabic",
+    "voice": "Polly.Zeina"
+  },
+  "fr": {
+    "code": "fr-FR",
+    "name": "French",
+    "voice": "Polly.Celine"
+  }
+}

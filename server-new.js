@@ -1,0 +1,93 @@
+// server-new.js - Refactored modular version
+const express = require('express');
+const dotenv = require('dotenv');
+const http = require('http');
+const https = require('https');
+const axios = require('axios');
+const path = require('path');
+const fs = require('fs');
+
+// Load environment variables
+dotenv.config();
+
+// Initialize database on startup
+require('./src/lib/database');
+
+// Services
+const squareService = require('./src/services/square');
+const openaiService = require('./src/services/openai');
+
+// Routes
+const voiceRoutes = require('./src/routes/voice');
+const adminRoutes = require('./src/routes/admin');
+
+// Create Express app
+const app = express();
+
+// Middleware
+app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+
+// Keep-alive for lower network latency
+axios.defaults.httpAgent = new http.Agent({ keepAlive: true });
+axios.defaults.httpsAgent = new https.Agent({ keepAlive: true });
+
+// Static audio files
+const audioDir = path.join(__dirname, 'audio-responses');
+if (!fs.existsSync(audioDir)) fs.mkdirSync(audioDir);
+app.use('/audio', express.static(audioDir));
+
+// Health check
+app.get('/', (req, res) => {
+  const style = process.env.HOSPITALITY_STYLE || 'cheerful';
+  res.send(`AI Ordering (style=${style}) is running 🍕☎️`);
+});
+
+// Test Square connection
+app.get('/test-square', async (req, res) => {
+  const result = await squareService.testConnection();
+  if (result.success) {
+    res.json({ message: 'Square Sandbox OK ✅', locations: result.locations });
+  } else {
+    res.status(500).json({ message: 'Square error ❌', error: result.error });
+  }
+});
+
+// Mount routes
+app.use('/twilio', voiceRoutes);
+app.use('/admin', adminRoutes);
+
+// Periodic retry of failed Square orders (every 5 minutes)
+setInterval(async () => {
+  const { getFailedOrdersForRetry } = require('./src/lib/database');
+  const failedOrders = getFailedOrdersForRetry();
+  if (failedOrders.length > 0) {
+    console.log(`Retrying ${failedOrders.length} failed orders...`);
+    await squareService.retryFailedOrders(failedOrders);
+  }
+}, 5 * 60 * 1000);
+
+// Startup
+const PORT = process.env.PORT || 3000;
+
+console.log('=== AI Phone Ordering System ===');
+console.log('OpenAI configured:', openaiService.isConfigured());
+console.log('Square configured:', squareService.isConfigured());
+console.log('Square location ID:', process.env.SQUARE_LOCATION_ID || 'MISSING');
+console.log('Hospitality style:', process.env.HOSPITALITY_STYLE || 'cheerful');
+console.log('Twilio validation:', process.env.TWILIO_VALIDATE === 'true' ? 'ENABLED' : 'DISABLED');
+console.log('Fast router enabled:', process.env.FAST_ROUTER_ENABLED === 'true');
+console.log('OpenAI timeout (ms):', process.env.OPENAI_TIMEOUT_MS || '2500');
+console.log('================================');
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
+
+// Graceful shutdown
+process.on('SIGTERM', () => {
+  console.log('SIGTERM received, closing database...');
+  const { close } = require('./src/lib/database');
+  close();
+  process.exit(0);
+});
