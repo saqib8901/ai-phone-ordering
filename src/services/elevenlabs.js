@@ -66,7 +66,14 @@ async function generateSpeech(text, callSid, audioDir) {
 
     return `/audio/${fileName}`;
   } catch (err) {
-    console.error('ElevenLabs TTS error:', err.response?.data || err.message);
+    const errorData = err.response?.data;
+    if (errorData) {
+      // Parse buffer if needed
+      const errorMsg = Buffer.isBuffer(errorData) ? errorData.toString() : JSON.stringify(errorData);
+      console.error('ElevenLabs TTS error:', errorMsg);
+    } else {
+      console.error('ElevenLabs TTS error:', err.message);
+    }
     return null;
   }
 }

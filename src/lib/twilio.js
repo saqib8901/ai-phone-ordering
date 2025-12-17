@@ -3,6 +3,7 @@ const { getLanguage, DEFAULT_LANG_KEY } = require('./language');
 const { sanitizeSSML } = require('./validators');
 
 const USE_ELEVENLABS = process.env.USE_ELEVENLABS === 'true';
+const TTS_PROVIDER = process.env.TTS_PROVIDER || (USE_ELEVENLABS ? 'elevenlabs' : 'polly');
 
 /**
  * Get Twilio gather options for a session
