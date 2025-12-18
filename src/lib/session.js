@@ -26,6 +26,8 @@ function newSession() {
     confusionCount: 0,
     lastUserInput: null,
     clarificationAttempts: 0,
+    lastAIQuestion: null,
+    questionRepeatCount: 0,
     lastSeen: Date.now()
   };
 }

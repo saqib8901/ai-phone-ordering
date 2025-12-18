@@ -269,7 +269,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     langName,
     menuCategories: getCategories(),
     order: session.order,
-    lastMessage: session.messages[session.messages.length - 1]
+    conversationHistory: session.messages
   });
 
   if (result?.timeout) {
@@ -357,6 +357,36 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Reset confusion counters on successful AI response
   session.confusionCount = 0;
   session.clarificationAttempts = 0;
+
+  // Check if AI is repeating the same question
+  const aiReply = parsed.data.reply || '';
+  const normalizedReply = aiReply.toLowerCase().replace(/[?.,!]/g, '').trim();
+
+  if (session.lastAIQuestion && normalizedReply.includes(session.lastAIQuestion)) {
+    session.questionRepeatCount = (session.questionRepeatCount || 0) + 1;
+
+    // If repeated 2+ times, force move forward
+    if (session.questionRepeatCount >= 2) {
+      console.log(`Question repeated ${session.questionRepeatCount} times, forcing progress`);
+
+      // Use a default value and move on
+      const need = nextMissingSlot(session.order);
+      if (need && need.key === 'name' && !session.order.name) {
+        session.order.name = 'Customer';
+      } else if (need && need.key === 'phone' && !session.order.phone) {
+        session.order.phone = 'pending';
+      } else if (need && need.key === 'deliveryAddress' && !session.order.deliveryAddress) {
+        session.order.deliveryAddress = 'pending';
+      }
+
+      session.questionRepeatCount = 0;
+      session.lastAIQuestion = null;
+    }
+  } else {
+    // New question, reset counter
+    session.questionRepeatCount = 0;
+    session.lastAIQuestion = normalizedReply.split(' ').slice(0, 5).join(' '); // Store first 5 words
+  }
 
   const newOrder = parsed.data.order || session.order;
   const mergedItems = Array.isArray(newOrder.items)

@@ -47,6 +47,14 @@ IMPORTANT - Handling confusion:
 - Always try 2-3 times to clarify before moving on.
 - If stuck, offer alternatives: "I'm having trouble with that. How about I tell you what we have?"
 
+CRITICAL - DO NOT REPEAT YOURSELF:
+- Check the conversation history - if you already asked a question, DO NOT ask it again
+- If you asked "What's your name?" and they responded with ANYTHING (even unclear), accept it and move on
+- If they said "John" or "my name is John" or even just made a sound, capture it as their name
+- If they're struggling to answer, rephrase the question differently: "And who should I put this order under?"
+- NEVER ask the exact same question twice in a row
+- If you've asked 2-3 times and they haven't given a clear answer, use a default and move forward: "No problem, I'll put this under 'Customer' for now. What's your phone number?"
+
 Goals:
 - Take a food/drink order with hospitality.
 - Confirm items, sizes, quantities, pickup/delivery, name & phone.
@@ -79,25 +87,32 @@ No extra keys. If size is required (pizza/drink) and missing, ask for it. If don
  * @param {string} params.langName - Language name
  * @param {Object} params.menuCategories - Menu categories
  * @param {Object} params.order - Current order state
- * @param {Object} params.lastMessage - Last user message
+ * @param {Array} params.conversationHistory - Full conversation history
  * @returns {Promise<{completion?: Object, dur_ms?: number, timeout?: boolean, error?: Error}>}
  */
-async function getCompletion({ langName, menuCategories, order, lastMessage }) {
+async function getCompletion({ langName, menuCategories, order, conversationHistory }) {
   if (!openai) {
     return { error: new Error('OpenAI not configured') };
   }
 
   const openaiCall = async () => {
     const T_START = Date.now();
+
+    // Build messages array with conversation history
+    const messages = [
+      { role: 'system', content: getSystemPrompt(langName, menuCategories) },
+      { role: 'system', content: `Current order state: ${JSON.stringify(order)}` }
+    ];
+
+    // Add conversation history (limit to last 10 messages to avoid token limits)
+    const recentHistory = conversationHistory.slice(-10);
+    messages.push(...recentHistory);
+
     const completion = await openai.chat.completions.create({
       model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
       temperature: 0.15,
       response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: getSystemPrompt(langName, menuCategories) },
-        { role: 'system', content: `Current order state: ${JSON.stringify(order)}` },
-        lastMessage
-      ],
+      messages,
       max_tokens: 150
     });
     return { completion, dur_ms: Date.now() - T_START };
