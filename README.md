@@ -4,6 +4,7 @@ A production-ready, multilingual AI-powered phone ordering system built with Nod
 
 ## Features
 
+- **🍕 Menu Management System** (NEW): Upload menu images, AI extracts items with GPT-4 Vision, deterministic pricing
 - **Multilingual Support**: English, Spanish, Chinese (Mandarin), with extensibility for more languages
 - **Smart Routing**: Fast pattern-matching router for common queries, with LLM fallback for complex interactions
 - **Customer Profiles**: SQLite-based persistence for returning customer recognition
@@ -12,6 +13,7 @@ A production-ready, multilingual AI-powered phone ordering system built with Nod
 - **Type Safety**: JSDoc types and Zod schemas for runtime validation
 - **Error Handling**: Graceful degradation with fallback strategies
 - **Hospitality-First**: Configurable personas (cheerful, calm, upscale)
+- **🎨 Admin Web Interface**: Manage your menu without touching code
 
 ## Quick Start
 
@@ -34,7 +36,15 @@ cp .env.example .env
 
 # Edit .env with your credentials
 nano .env
+
+# Seed sample menu (optional - adds 10 sample items)
+node scripts/seed-menu.js
+
+# Start server
+npm start
 ```
+
+Visit the admin panel at: `http://localhost:3000/public/admin-menu.html`
 
 ### Environment Variables
 

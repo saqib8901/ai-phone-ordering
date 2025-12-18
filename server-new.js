@@ -20,6 +20,7 @@ const openaiService = require('./src/services/openai');
 // Routes
 const voiceRoutes = require('./src/routes/voice');
 const adminRoutes = require('./src/routes/admin');
+const menuRoutes = require('./src/routes/menu');
 
 // Create Express app
 const app = express();
@@ -36,6 +37,11 @@ axios.defaults.httpsAgent = new https.Agent({ keepAlive: true });
 const audioDir = path.join(__dirname, 'audio-responses');
 if (!fs.existsSync(audioDir)) fs.mkdirSync(audioDir);
 app.use('/audio', express.static(audioDir));
+
+// Static public files (admin interface)
+const publicDir = path.join(__dirname, 'public');
+if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir);
+app.use('/public', express.static(publicDir));
 
 // Health check
 app.get('/', (req, res) => {
@@ -56,6 +62,7 @@ app.get('/test-square', async (req, res) => {
 // Mount routes
 app.use('/twilio', voiceRoutes);
 app.use('/admin', adminRoutes);
+app.use('/api/menu', menuRoutes);
 
 // Periodic retry of failed Square orders (every 5 minutes)
 setInterval(async () => {

@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Menu Management - AI Phone Ordering</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: #f5f5f5;
+      padding: 20px;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    h1 { color: #333; margin-bottom: 30px; }
+    .card {
+      background: white;
+      border-radius: 8px;
+      padding: 24px;
+      margin-bottom: 24px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .card h2 { color: #555; margin-bottom: 16px; font-size: 20px; }
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+      border-bottom: 2px solid #e0e0e0;
+    }
+    .tab {
+      padding: 10px 20px;
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 16px;
+      color: #666;
+      border-bottom: 3px solid transparent;
+      margin-bottom: -2px;
+    }
+    .tab.active {
+      color: #4CAF50;
+      border-bottom-color: #4CAF50;
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      color: #555;
+      font-weight: 500;
+    }
+    input[type="text"],
+    input[type="number"],
+    textarea,
+    select {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+    textarea { min-height: 80px; resize: vertical; }
+    .btn {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+    .btn-primary {
+      background: #4CAF50;
+      color: white;
+    }
+    .btn-primary:hover { background: #45a049; }
+    .btn-secondary {
+      background: #2196F3;
+      color: white;
+    }
+    .btn-secondary:hover { background: #0b7dda; }
+    .btn-danger {
+      background: #f44336;
+      color: white;
+    }
+    .btn-danger:hover { background: #da190b; }
+
+    .menu-list {
+      list-style: none;
+    }
+    .menu-item {
+      border: 1px solid #e0e0e0;
+      border-radius: 4px;
+      padding: 16px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .menu-item-info h3 {
+      color: #333;
+      font-size: 16px;
+      margin-bottom: 4px;
+    }
+    .menu-item-info p {
+      color: #666;
+      font-size: 14px;
+      margin: 2px 0;
+    }
+    .menu-item-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .upload-area {
+      border: 2px dashed #ddd;
+      border-radius: 8px;
+      padding: 40px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.3s;
+    }
+    .upload-area:hover { border-color: #4CAF50; }
+    .upload-area.dragover { border-color: #4CAF50; background: #f0f8f0; }
+
+    .status {
+      padding: 8px 12px;
+      border-radius: 4px;
+      margin-top: 16px;
+      display: none;
+    }
+    .status.success {
+      background: #d4edda;
+      color: #155724;
+      border: 1px solid #c3e6cb;
+    }
+    .status.error {
+      background: #f8d7da;
+      color: #721c24;
+      border: 1px solid #f5c6cb;
+    }
+    .status.show { display: block; }
+
+    #extracted-items {
+      margin-top: 20px;
+    }
+    .extracted-item {
+      background: #f9f9f9;
+      border: 1px solid #e0e0e0;
+      border-radius: 4px;
+      padding: 12px;
+      margin-bottom: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 500;
+      margin-left: 8px;
+    }
+    .badge-available {
+      background: #d4edda;
+      color: #155724;
+    }
+    .badge-unavailable {
+      background: #f8d7da;
+      color: #721c24;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🍕 Menu Management</h1>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('view')">View Menu</button>
+      <button class="tab" onclick="switchTab('add')">Add Item</button>
+      <button class="tab" onclick="switchTab('upload')">Upload Menu</button>
+    </div>
+
+    <!-- View Menu Tab -->
+    <div id="tab-view" class="tab-content active">
+      <div class="card">
+        <h2>Current Menu Items</h2>
+        <div id="status-view" class="status"></div>
+        <ul id="menu-list" class="menu-list">
+          <li style="text-align: center; padding: 40px; color: #999;">Loading...</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Add Item Tab -->
+    <div id="tab-add" class="tab-content">
+      <div class="card">
+        <h2>Add Menu Item</h2>
+        <form id="add-item-form">
+          <div class="form-group">
+            <label for="name">Item Name *</label>
+            <input type="text" id="name" name="name" required placeholder="e.g., Large Pepperoni Pizza">
+          </div>
+
+          <div class="form-group">
+            <label for="price">Price (in cents) *</label>
+            <input type="number" id="price" name="price_cents" required placeholder="e.g., 1599 for $15.99">
+          </div>
+
+          <div class="form-group">
+            <label for="category">Category</label>
+            <input type="text" id="category" name="category" placeholder="e.g., Pizza, Salad, Drinks">
+          </div>
+
+          <div class="form-group">
+            <label for="description">Description</label>
+            <textarea id="description" name="description" placeholder="Optional description"></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="aliases">Aliases (comma-separated)</label>
+            <input type="text" id="aliases" name="aliases" placeholder="e.g., large pep, big pepperoni">
+          </div>
+
+          <button type="submit" class="btn btn-primary">Add Item</button>
+        </form>
+        <div id="status-add" class="status"></div>
+      </div>
+    </div>
+
+    <!-- Upload Menu Tab -->
+    <div id="tab-upload" class="tab-content">
+      <div class="card">
+        <h2>Upload Menu Image</h2>
+        <p style="color: #666; margin-bottom: 20px;">Upload a photo of your menu and AI will extract all items automatically.</p>
+
+        <div class="form-group">
+          <label for="business-type">Business Type</label>
+          <select id="business-type">
+            <option value="restaurant">Restaurant</option>
+            <option value="hvac">HVAC Services</option>
+            <option value="salon">Salon/Spa</option>
+            <option value="auto">Auto Repair</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+
+        <div class="upload-area" id="upload-area">
+          <input type="file" id="file-input" accept="image/*" style="display: none;">
+          <p style="font-size: 18px; color: #666; margin-bottom: 10px;">📤 Drag & drop menu image here</p>
+          <p style="color: #999;">or click to browse</p>
+        </div>
+
+        <div id="status-upload" class="status"></div>
+        <div id="extracted-items"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = '/api/menu';
+
+    // Tab switching
+    function switchTab(tab) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      document.querySelector(`.tab[onclick="switchTab('${tab}')"]`).classList.add('active');
+      document.getElementById(`tab-${tab}`).classList.add('active');
+
+      if (tab === 'view') {
+        loadMenu();
+      }
+    }
+
+    // Load menu items
+    async function loadMenu() {
+      try {
+        const res = await fetch(API_BASE);
+        const data = await res.json();
+
+        const list = document.getElementById('menu-list');
+
+        if (data.items.length === 0) {
+          list.innerHTML = '<li style="text-align: center; padding: 40px; color: #999;">No menu items yet. Add some!</li>';
+          return;
+        }
+
+        list.innerHTML = data.items.map(item => `
+          <li class="menu-item">
+            <div class="menu-item-info">
+              <h3>
+                ${item.name}
+                <span class="badge ${item.available ? 'badge-available' : 'badge-unavailable'}">
+                  ${item.available ? 'Available' : 'Unavailable'}
+                </span>
+              </h3>
+              <p><strong>$${(item.price_cents / 100).toFixed(2)}</strong> ${item.category ? `• ${item.category}` : ''}</p>
+              ${item.description ? `<p>${item.description}</p>` : ''}
+              ${item.aliases.length > 0 ? `<p style="font-size: 12px; color: #999;">Also known as: ${item.aliases.join(', ')}</p>` : ''}
+            </div>
+            <div class="menu-item-actions">
+              <button class="btn btn-danger" onclick="deleteItem(${item.id}, '${item.name}')">Delete</button>
+            </div>
+          </li>
+        `).join('');
+      } catch (err) {
+        showStatus('status-view', 'Error loading menu: ' + err.message, 'error');
+      }
+    }
+
+    // Add item form
+    document.getElementById('add-item-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const formData = new FormData(e.target);
+      const data = {
+        name: formData.get('name'),
+        price_cents: parseInt(formData.get('price_cents')),
+        category: formData.get('category') || null,
+        description: formData.get('description') || null,
+        aliases: formData.get('aliases') ? formData.get('aliases').split(',').map(a => a.trim()) : []
+      };
+
+      try {
+        const res = await fetch(API_BASE, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+
+        const result = await res.json();
+
+        if (result.success) {
+          showStatus('status-add', `✓ ${data.name} added successfully!`, 'success');
+          e.target.reset();
+        } else {
+          showStatus('status-add', 'Error: ' + (result.errors || []).join(', '), 'error');
+        }
+      } catch (err) {
+        showStatus('status-add', 'Error: ' + err.message, 'error');
+      }
+    });
+
+    // Delete item
+    async function deleteItem(id, name) {
+      if (!confirm(`Delete "${name}"?`)) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
+        const result = await res.json();
+
+        if (result.success) {
+          showStatus('status-view', `✓ ${name} deleted`, 'success');
+          loadMenu();
+        } else {
+          showStatus('status-view', 'Error: ' + result.error, 'error');
+        }
+      } catch (err) {
+        showStatus('status-view', 'Error: ' + err.message, 'error');
+      }
+    }
+
+    // File upload
+    const uploadArea = document.getElementById('upload-area');
+    const fileInput = document.getElementById('file-input');
+
+    uploadArea.addEventListener('click', () => fileInput.click());
+    uploadArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      uploadArea.classList.add('dragover');
+    });
+    uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
+    uploadArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      uploadArea.classList.remove('dragover');
+      if (e.dataTransfer.files.length > 0) {
+        handleFileUpload(e.dataTransfer.files[0]);
+      }
+    });
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length > 0) {
+        handleFileUpload(e.target.files[0]);
+      }
+    });
+
+    async function handleFileUpload(file) {
+      const formData = new FormData();
+      formData.append('menu', file);
+      formData.append('businessType', document.getElementById('business-type').value);
+
+      showStatus('status-upload', '🔄 Extracting menu items...', 'success');
+
+      try {
+        const res = await fetch(`${API_BASE}/upload`, {
+          method: 'POST',
+          body: formData
+        });
+
+        const result = await res.json();
+
+        if (result.success) {
+          showStatus('status-upload', `✓ Extracted ${result.count} items. Review below:`, 'success');
+          displayExtractedItems(result.items);
+        } else {
+          showStatus('status-upload', 'Error: ' + result.error, 'error');
+        }
+      } catch (err) {
+        showStatus('status-upload', 'Error: ' + err.message, 'error');
+      }
+    }
+
+    function displayExtractedItems(items) {
+      const container = document.getElementById('extracted-items');
+      container.innerHTML = `
+        <h3 style="margin-bottom: 12px;">Extracted Items (${items.length})</h3>
+        ${items.map((item, i) => `
+          <div class="extracted-item">
+            <strong>${item.name}</strong> - $${(item.price_cents / 100).toFixed(2)}
+            ${item.category ? `<br><small>Category: ${item.category}</small>` : ''}
+          </div>
+        `).join('')}
+        <button class="btn btn-primary" onclick="saveExtractedItems(${JSON.stringify(items).replace(/"/g, '&quot;')})">
+          Save All ${items.length} Items
+        </button>
+      `;
+    }
+
+    async function saveExtractedItems(items) {
+      try {
+        const res = await fetch(`${API_BASE}/batch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items })
+        });
+
+        const result = await res.json();
+
+        if (result.success) {
+          showStatus('status-upload', `✓ Saved ${result.saved} items!`, 'success');
+          document.getElementById('extracted-items').innerHTML = '';
+        } else {
+          showStatus('status-upload', `Saved ${result.saved}, Failed ${result.failed}`, result.failed > 0 ? 'error' : 'success');
+        }
+      } catch (err) {
+        showStatus('status-upload', 'Error: ' + err.message, 'error');
+      }
+    }
+
+    function showStatus(id, message, type) {
+      const el = document.getElementById(id);
+      el.textContent = message;
+      el.className = `status ${type} show`;
+      setTimeout(() => el.classList.remove('show'), 5000);
+    }
+
+    // Load menu on page load
+    loadMenu();
+  </script>
+</body>
+</html>

@@ -20,6 +20,7 @@
     "better-sqlite3": "^11.0.0",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
+    "multer": "^1.4.5-lts.1",
     "openai": "^6.8.1",
     "twilio": "^5.10.4",
     "zod": "^3.22.4"
