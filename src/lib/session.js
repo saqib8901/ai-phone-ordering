@@ -23,6 +23,9 @@ function newSession() {
     langKey: DEFAULT_LANG_KEY,
     languageConfirmed: false,
     greetedReturning: false,
+    confusionCount: 0,
+    lastUserInput: null,
+    clarificationAttempts: 0,
     lastSeen: Date.now()
   };
 }

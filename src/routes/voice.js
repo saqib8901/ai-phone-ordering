@@ -102,13 +102,31 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // No speech detected
   if (!speech) {
+    session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;
+
     const gather = twiml.gather(gatherOpts(session));
-    await sayWithElevenLabs(gather, repairLine(), { session, callSid });
-    log({ path: 'no_speech' });
+
+    let reply;
+    if (session.clarificationAttempts === 1) {
+      reply = "I didn't hear anything. Are you still there?";
+    } else if (session.clarificationAttempts === 2) {
+      reply = "Still can't hear you. Could you speak a bit louder?";
+    } else {
+      const need = nextMissingSlot(session.order);
+      reply = need
+        ? `Let me ask you this: ${need.prompt}`
+        : "Let's try this - what would you like to order?";
+    }
+
+    await sayWithElevenLabs(gather, reply, { session, callSid });
+    log({ path: 'no_speech', attempts: session.clarificationAttempts });
     return res.type('text/xml').send(twiml.toString());
   }
 
   session.messages.push({ role: 'user', content: speech });
+
+  // Reset confusion counters on successful speech recognition
+  session.lastUserInput = speech;
 
   // === Initial language selection ===
   if (!session.languageConfirmed) {
@@ -281,19 +299,29 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       return res.type('text/xml').send(twiml.toString());
     }
 
-    await sayWithElevenLabs(
-      twiml,
-      "Sorry, I'm having trouble right now. Please try again later.",
-      { session, callSid }
-    );
-    session.messages.push({
-      role: 'assistant',
-      content: "Sorry, I'm having trouble right now. Please try again later."
-    });
-    twiml.hangup();
-    clearSession(callSid);
+    // IMPROVED: Don't give up - fall back to manual assistance
+    session.confusionCount = (session.confusionCount || 0) + 1;
 
-    log({ path: 'error_openai_other' });
+    const gather = twiml.gather(gatherOpts(session));
+    const need = nextMissingSlot(session.order);
+
+    let fallbackReply;
+    if (session.confusionCount === 1) {
+      fallbackReply = "I didn't quite catch that. Could you say that again for me?";
+    } else if (session.confusionCount === 2) {
+      fallbackReply = need
+        ? `Let me help you step by step. ${need.prompt}`
+        : "Let me help you. What would you like to order today?";
+    } else {
+      fallbackReply = need
+        ? need.prompt
+        : "No problem, we can figure this out together. What can I get started for you?";
+    }
+
+    await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
+    session.messages.push({ role: 'assistant', content: fallbackReply });
+
+    log({ path: 'error_openai_fallback', confusion_count: session.confusionCount });
     return res.type('text/xml').send(twiml.toString());
   }
 
@@ -301,14 +329,34 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   const parsed = parseResponse(completion);
 
   if (!parsed.success) {
+    session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;
+
     const gather = twiml.gather(gatherOpts(session));
-    const fallback = 'Got it—could you repeat that just once more?';
+    const need = nextMissingSlot(session.order);
+
+    let fallback;
+    if (session.clarificationAttempts === 1) {
+      fallback = "Sorry, I didn't catch that clearly. Could you repeat that for me?";
+    } else if (session.clarificationAttempts === 2) {
+      fallback = need
+        ? `Let me help you. ${need.prompt}`
+        : "Let me help. What would you like to order?";
+    } else {
+      fallback = need
+        ? need.prompt
+        : "No worries! Let's start fresh. What can I get for you today?";
+    }
+
     await sayWithElevenLabs(gather, fallback, { session, callSid });
     session.messages.push({ role: 'assistant', content: fallback });
 
-    log({ path: 'llm_parse_error', error: parsed.error });
+    log({ path: 'llm_parse_error', error: parsed.error, attempts: session.clarificationAttempts });
     return res.type('text/xml').send(twiml.toString());
   }
+
+  // Reset confusion counters on successful AI response
+  session.confusionCount = 0;
+  session.clarificationAttempts = 0;
 
   const newOrder = parsed.data.order || session.order;
   const mergedItems = Array.isArray(newOrder.items)
