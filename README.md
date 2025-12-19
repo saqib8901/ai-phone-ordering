@@ -2,9 +2,9 @@
 
 A production-ready, multilingual AI-powered phone ordering system built with Node.js, OpenAI, Twilio, and Square.
 
-## Features
+## ✨ Features
 
-- **🍕 Menu Management System** (NEW): Upload menu images, AI extracts items with GPT-4 Vision, deterministic pricing
+### 🎯 Core Features
 - **Multilingual Support**: English, Spanish, Chinese (Mandarin), with extensibility for more languages
 - **Smart Routing**: Fast pattern-matching router for common queries, with LLM fallback for complex interactions
 - **Customer Profiles**: SQLite-based persistence for returning customer recognition
@@ -13,7 +13,26 @@ A production-ready, multilingual AI-powered phone ordering system built with Nod
 - **Type Safety**: JSDoc types and Zod schemas for runtime validation
 - **Error Handling**: Graceful degradation with fallback strategies
 - **Hospitality-First**: Configurable personas (cheerful, calm, upscale)
-- **🎨 Admin Web Interface**: Manage your menu without touching code
+
+### 🍕 Menu Management (NEW)
+- **AI Menu Extraction**: Upload menu images, GPT-4 Vision automatically extracts items
+- **Admin Interface**: Manage your menu without touching code
+- **Fuzzy Matching**: Natural language understanding with Levenshtein distance
+- **Deterministic Pricing**: Database-driven price calculation (no AI hallucination)
+- **Validation**: All orders validated against menu schema
+
+### 📊 Observability & Analytics (NEW)
+- **Live Dashboard**: Real-time WebSocket-powered monitoring of active calls
+- **Call Review**: Complete conversation transcripts with confidence scoring
+- **Analytics**: Interactive charts showing trends, patterns, and insights
+- **Escalation System**: Auto-escalate low-confidence calls to human agents
+- **State Machine**: Explicit call states prevent AI from mixing concerns
+
+### 🔄 Real-Time Features (NEW)
+- **WebSocket Events**: Live updates for call start/end, orders, escalations
+- **Confidence Scoring**: Multi-factor quality assessment (STT, clarifications, confusion, validation)
+- **Call Logging**: Every conversation saved with full observability
+- **Human Escalation**: Automatic transfer when quality thresholds not met
 
 ## Quick Start
 
@@ -44,7 +63,16 @@ node scripts/seed-menu.js
 npm start
 ```
 
-Visit the admin panel at: `http://localhost:3000/public/admin-menu.html`
+### Access Dashboards
+
+Once running, visit:
+
+- **Menu Admin**: `http://localhost:3000/public/admin-menu.html` - Manage your menu
+- **Live Dashboard**: `http://localhost:3000/public/live-dashboard.html` - Monitor active calls in real-time
+- **Call Review**: `http://localhost:3000/public/call-review.html` - Review call history and transcripts
+- **Analytics**: `http://localhost:3000/public/analytics.html` - View performance metrics and insights
+
+See [DASHBOARD_GUIDE.md](DASHBOARD_GUIDE.md) for complete dashboard documentation.
 
 ### Environment Variables
 
@@ -73,6 +101,13 @@ BUSY_MODE=normal  # normal | high
 # Business Info
 MENU_PATH=./menu.json
 DATABASE_PATH=./data/customers.db
+
+# Escalation (optional)
+ESCALATION_PHONE=+1234567890
+MAX_CONFUSION_COUNT=3
+MAX_CLARIFICATION_COUNT=4
+MIN_CONFIDENCE_THRESHOLD=0.4
+ENABLE_AUTO_ESCALATION=true
 ```
 
 ### Run
