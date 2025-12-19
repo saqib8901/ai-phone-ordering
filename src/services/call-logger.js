@@ -9,6 +9,21 @@ const db = require('../lib/database');
 class CallLogger {
   constructor() {
     this.activeCalls = new Map(); // In-memory cache of active calls
+    this.wsService = null; // WebSocket service (lazy loaded to avoid circular dependency)
+  }
+
+  /**
+   * Get WebSocket service (lazy load)
+   */
+  getWsService() {
+    if (!this.wsService) {
+      try {
+        this.wsService = require('./websocket');
+      } catch (err) {
+        // WebSocket not available yet
+      }
+    }
+    return this.wsService;
   }
 
   /**
@@ -38,6 +53,12 @@ class CallLogger {
       finalStatus: 'in_progress'
     });
 
+    // Broadcast call start via WebSocket
+    const ws = this.getWsService();
+    if (ws) {
+      ws.broadcastCallStart(callData);
+    }
+
     console.log(`[CallLogger] Started tracking call ${callSid} from ${customerPhone}`);
   }
 
@@ -64,6 +85,12 @@ class CallLogger {
 
     if (role === 'user' && sttConfidence < 1.0) {
       call.sttConfidences.push(sttConfidence);
+    }
+
+    // Broadcast call update
+    const ws = this.getWsService();
+    if (ws && call.transcript.length % 2 === 0) { // Broadcast every 2 messages to reduce traffic
+      ws.broadcastCallUpdate(call);
     }
   }
 
@@ -199,6 +226,18 @@ class CallLogger {
     });
 
     console.log(`[CallLogger] Ended call ${callSid}: status=${finalStatus}, confidence=${confidenceScore.toFixed(2)}, duration=${durationSeconds}s`);
+
+    // Broadcast call end via WebSocket
+    const ws = this.getWsService();
+    if (ws) {
+      ws.broadcastCallEnd(callSid, finalStatus, extractedOrder);
+      if (escalated) {
+        ws.broadcastEscalation(callSid, escalationReason);
+      }
+      if (finalStatus === 'completed' && extractedOrder) {
+        ws.broadcastNewOrder(extractedOrder);
+      }
+    }
 
     // Remove from active calls
     this.activeCalls.delete(callSid);

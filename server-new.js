@@ -76,6 +76,9 @@ setInterval(async () => {
   }
 }, 5 * 60 * 1000);
 
+// WebSocket service
+const wsService = require('./src/services/websocket');
+
 // Startup
 const PORT = process.env.PORT || 3000;
 
@@ -89,9 +92,12 @@ console.log('Fast router enabled:', process.env.FAST_ROUTER_ENABLED === 'true');
 console.log('OpenAI timeout (ms):', process.env.OPENAI_TIMEOUT_MS || '2500');
 console.log('================================');
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+// Initialize WebSocket server
+wsService.initialize(server);
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
