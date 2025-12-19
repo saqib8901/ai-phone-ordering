@@ -13,6 +13,9 @@ const { createOrder, formatMoney } = require('../services/square');
 const { computeOrderTotalCents } = require('../lib/pricing');
 const { rememberCustomer, maybeReturningGreeting } = require('../lib/customers');
 const { getCategories, needsSize } = require('../lib/menu');
+const callLogger = require('../services/call-logger');
+const { stateMachine, STATES } = require('../lib/call-state-machine');
+const { shouldEscalate, escalateCall, detectManualEscalation } = require('../lib/escalation');
 
 const FAST_ROUTER_ENABLED = process.env.FAST_ROUTER_ENABLED === 'true';
 
@@ -51,6 +54,14 @@ async function finalizeOrderAndHangup({ twiml, session, callSid, pathLabel, log,
 
   await sayWithElevenLabs(twiml, closingLine, { rate: '90%', session, callSid });
   session.messages.push({ role: 'assistant', content: closingLine });
+
+  // Log final message
+  callLogger.logMessage(callSid, 'assistant', closingLine);
+
+  // End call logging with success status
+  callLogger.endCall(callSid, 'completed', session.order, false, null);
+  stateMachine.cleanup(callSid);
+
   twiml.hangup();
 
   const logPayload = {
@@ -70,18 +81,28 @@ async function finalizeOrderAndHangup({ twiml, session, callSid, pathLabel, log,
  */
 router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const callSid = req.body.CallSid;
+  const customerPhone = req.body.From;
   const session = getSession(callSid);
+
+  // Initialize call tracking
+  callLogger.startCall(callSid, customerPhone);
+  stateMachine.initialize(callSid, false);
 
   const twiml = new twilio.twiml.VoiceResponse();
   const gather = twiml.gather(gatherOpts(session));
 
+  const greeting = `${pick(
+    H.openers
+  )} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
+
   await sayWithElevenLabs(
     gather,
-    `${pick(
-      H.openers
-    )} I can speak English, Spanish, and Chinese. What language would you like to use today?`,
+    greeting,
     { rate: '92%', session, callSid }
   );
+
+  // Log initial greeting
+  callLogger.logMessage(callSid, 'assistant', greeting);
 
   res.type('text/xml').send(twiml.toString());
 });
@@ -103,6 +124,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // No speech detected
   if (!speech) {
     session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;
+    callLogger.incrementClarification(callSid);
 
     const gather = twiml.gather(gatherOpts(session));
 
@@ -119,14 +141,32 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
 
     await sayWithElevenLabs(gather, reply, { session, callSid });
+    callLogger.logMessage(callSid, 'assistant', reply);
     log({ path: 'no_speech', attempts: session.clarificationAttempts });
     return res.type('text/xml').send(twiml.toString());
   }
 
   session.messages.push({ role: 'user', content: speech });
 
+  // Log user message
+  const sttConfidence = parseFloat(req.body.Confidence || '1.0');
+  callLogger.logMessage(callSid, 'user', speech, sttConfidence);
+
   // Reset confusion counters on successful speech recognition
   session.lastUserInput = speech;
+
+  // Check for manual escalation request
+  if (detectManualEscalation(speech)) {
+    await escalateCall(twiml, 'Customer requested human agent', { session, callSid });
+    return res.type('text/xml').send(twiml.toString());
+  }
+
+  // Check if call should be escalated based on metrics
+  const escalationCheck = shouldEscalate(callSid, session);
+  if (escalationCheck.shouldEscalate) {
+    await escalateCall(twiml, escalationCheck.reason, { session, callSid });
+    return res.type('text/xml').send(twiml.toString());
+  }
 
   // === Initial language selection ===
   if (!session.languageConfirmed) {
@@ -301,6 +341,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
     // IMPROVED: Don't give up - fall back to manual assistance
     session.confusionCount = (session.confusionCount || 0) + 1;
+    callLogger.incrementConfusion(callSid);
 
     const gather = twiml.gather(gatherOpts(session));
     const need = nextMissingSlot(session.order);
@@ -320,6 +361,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
     await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
     session.messages.push({ role: 'assistant', content: fallbackReply });
+    callLogger.logMessage(callSid, 'assistant', fallbackReply);
 
     log({ path: 'error_openai_fallback', confusion_count: session.confusionCount });
     return res.type('text/xml').send(twiml.toString());
@@ -330,6 +372,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   if (!parsed.success) {
     session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;
+    callLogger.incrementClarification(callSid);
 
     const gather = twiml.gather(gatherOpts(session));
     const need = nextMissingSlot(session.order);
@@ -349,6 +392,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
     await sayWithElevenLabs(gather, fallback, { session, callSid });
     session.messages.push({ role: 'assistant', content: fallback });
+    callLogger.logMessage(callSid, 'assistant', fallback);
 
     log({ path: 'llm_parse_error', error: parsed.error, attempts: session.clarificationAttempts });
     return res.type('text/xml').send(twiml.toString());
@@ -450,10 +494,35 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const gather = twiml.gather(gatherOpts(session));
     await sayWithElevenLabs(gather, reply, { session, callSid });
     session.messages.push({ role: 'assistant', content: reply });
+    callLogger.logMessage(callSid, 'assistant', reply);
 
     log({ path: 'llm_continue', openai_ms: dur_ms });
     return res.type('text/xml').send(twiml.toString());
   }
+});
+
+/**
+ * POST /twilio/status
+ * Call status callback - handles call completion/failures
+ */
+router.post('/status', twilioWebhookAuth, async (req, res) => {
+  const callSid = req.body.CallSid;
+  const callStatus = req.body.CallStatus;
+  const callDuration = parseInt(req.body.CallDuration || '0', 10);
+
+  console.log(`[CallStatus] ${callSid}: ${callStatus}, duration: ${callDuration}s`);
+
+  // If call ended unexpectedly, log it
+  if (callStatus === 'completed' || callStatus === 'failed' || callStatus === 'busy' || callStatus === 'no-answer') {
+    const activeCall = callLogger.getActiveCall(callSid);
+    if (activeCall) {
+      const finalStatus = callStatus === 'completed' ? 'completed' : 'failed';
+      callLogger.endCall(callSid, finalStatus, null, false, null);
+      stateMachine.cleanup(callSid);
+    }
+  }
+
+  res.sendStatus(200);
 });
 
 module.exports = router;

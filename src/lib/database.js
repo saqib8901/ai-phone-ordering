@@ -69,11 +69,33 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS call_logs (
+    call_sid TEXT PRIMARY KEY,
+    customer_phone TEXT,
+    duration_seconds INTEGER,
+    transcript TEXT,
+    extracted_order TEXT,
+    validation_errors TEXT,
+    confidence_score REAL,
+    final_status TEXT,
+    stt_confidence REAL,
+    clarification_count INTEGER DEFAULT 0,
+    confusion_count INTEGER DEFAULT 0,
+    state_history TEXT,
+    escalated INTEGER DEFAULT 0,
+    escalation_reason TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone);
   CREATE INDEX IF NOT EXISTS idx_orders_finishedAt ON orders(finishedAt);
   CREATE INDEX IF NOT EXISTS idx_failed_orders_retryCount ON failed_orders(retryCount);
   CREATE INDEX IF NOT EXISTS idx_menu_items_category ON menu_items(category);
   CREATE INDEX IF NOT EXISTS idx_menu_items_available ON menu_items(available);
+  CREATE INDEX IF NOT EXISTS idx_call_logs_status ON call_logs(final_status);
+  CREATE INDEX IF NOT EXISTS idx_call_logs_confidence ON call_logs(confidence_score);
+  CREATE INDEX IF NOT EXISTS idx_call_logs_created ON call_logs(created_at);
 `);
 
 // Prepared statements
@@ -169,6 +191,42 @@ const stmts = {
 
   getAllModifiers: db.prepare(`
     SELECT * FROM menu_modifiers ORDER BY category, name
+  `),
+
+  // Call log statements
+  insertCallLog: db.prepare(`
+    INSERT INTO call_logs (call_sid, customer_phone, duration_seconds, transcript, extracted_order, validation_errors, confidence_score, final_status, stt_confidence, clarification_count, confusion_count, state_history, escalated, escalation_reason, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `),
+
+  updateCallLog: db.prepare(`
+    UPDATE call_logs
+    SET customer_phone = ?, duration_seconds = ?, transcript = ?, extracted_order = ?, validation_errors = ?, confidence_score = ?, final_status = ?, stt_confidence = ?, clarification_count = ?, confusion_count = ?, state_history = ?, escalated = ?, escalation_reason = ?, updated_at = ?
+    WHERE call_sid = ?
+  `),
+
+  getCallLog: db.prepare(`
+    SELECT * FROM call_logs WHERE call_sid = ?
+  `),
+
+  getAllCallLogs: db.prepare(`
+    SELECT * FROM call_logs ORDER BY created_at DESC LIMIT 100
+  `),
+
+  getCallLogsByStatus: db.prepare(`
+    SELECT * FROM call_logs WHERE final_status = ? ORDER BY created_at DESC LIMIT 50
+  `),
+
+  getCallLogsByConfidence: db.prepare(`
+    SELECT * FROM call_logs WHERE confidence_score < ? ORDER BY created_at DESC LIMIT 50
+  `),
+
+  getFailedCallLogs: db.prepare(`
+    SELECT * FROM call_logs WHERE final_status IN ('failed', 'error') ORDER BY created_at DESC LIMIT 50
+  `),
+
+  getEscalatedCallLogs: db.prepare(`
+    SELECT * FROM call_logs WHERE escalated = 1 ORDER BY created_at DESC LIMIT 50
   `)
 };
 
@@ -411,6 +469,179 @@ function getAllModifiers() {
 }
 
 /**
+ * Save a call log
+ * @param {Object} params
+ * @param {string} params.callSid - Twilio call SID
+ * @param {string} params.customerPhone - Customer phone number
+ * @param {number} params.durationSeconds - Call duration in seconds
+ * @param {string} params.transcript - Full conversation transcript
+ * @param {Object} params.extractedOrder - Extracted order object
+ * @param {Array<string>} params.validationErrors - Validation errors
+ * @param {number} params.confidenceScore - Overall confidence score (0-1)
+ * @param {string} params.finalStatus - Final call status (completed, failed, escalated, etc.)
+ * @param {number} params.sttConfidence - Speech-to-text confidence
+ * @param {number} params.clarificationCount - Number of clarification attempts
+ * @param {number} params.confusionCount - Number of confusion incidents
+ * @param {Array<Object>} params.stateHistory - State transition history
+ * @param {boolean} params.escalated - Whether call was escalated
+ * @param {string} params.escalationReason - Reason for escalation
+ */
+function saveCallLog({
+  callSid,
+  customerPhone = null,
+  durationSeconds = 0,
+  transcript = '',
+  extractedOrder = null,
+  validationErrors = [],
+  confidenceScore = 1.0,
+  finalStatus = 'in_progress',
+  sttConfidence = 1.0,
+  clarificationCount = 0,
+  confusionCount = 0,
+  stateHistory = [],
+  escalated = false,
+  escalationReason = null
+}) {
+  const now = Date.now();
+  stmts.insertCallLog.run(
+    callSid,
+    customerPhone,
+    durationSeconds,
+    transcript,
+    extractedOrder ? JSON.stringify(extractedOrder) : null,
+    JSON.stringify(validationErrors),
+    confidenceScore,
+    finalStatus,
+    sttConfidence,
+    clarificationCount,
+    confusionCount,
+    JSON.stringify(stateHistory),
+    escalated ? 1 : 0,
+    escalationReason,
+    now,
+    now
+  );
+}
+
+/**
+ * Update an existing call log
+ * @param {string} callSid - Twilio call SID
+ * @param {Object} params - Same as saveCallLog
+ */
+function updateCallLog(callSid, {
+  customerPhone = null,
+  durationSeconds = 0,
+  transcript = '',
+  extractedOrder = null,
+  validationErrors = [],
+  confidenceScore = 1.0,
+  finalStatus = 'in_progress',
+  sttConfidence = 1.0,
+  clarificationCount = 0,
+  confusionCount = 0,
+  stateHistory = [],
+  escalated = false,
+  escalationReason = null
+}) {
+  const now = Date.now();
+  stmts.updateCallLog.run(
+    customerPhone,
+    durationSeconds,
+    transcript,
+    extractedOrder ? JSON.stringify(extractedOrder) : null,
+    JSON.stringify(validationErrors),
+    confidenceScore,
+    finalStatus,
+    sttConfidence,
+    clarificationCount,
+    confusionCount,
+    JSON.stringify(stateHistory),
+    escalated ? 1 : 0,
+    escalationReason,
+    now,
+    callSid
+  );
+}
+
+/**
+ * Get a single call log
+ * @param {string} callSid - Twilio call SID
+ * @returns {Object|null} Call log or null
+ */
+function getCallLog(callSid) {
+  const log = stmts.getCallLog.get(callSid);
+  return log ? parseCallLog(log) : null;
+}
+
+/**
+ * Get all call logs (most recent 100)
+ * @returns {Array<Object>} Call logs
+ */
+function getAllCallLogs() {
+  return stmts.getAllCallLogs.all().map(parseCallLog);
+}
+
+/**
+ * Get call logs by status
+ * @param {string} status - Status filter (completed, failed, escalated, etc.)
+ * @returns {Array<Object>} Call logs
+ */
+function getCallLogsByStatus(status) {
+  return stmts.getCallLogsByStatus.all(status).map(parseCallLog);
+}
+
+/**
+ * Get low confidence call logs
+ * @param {number} threshold - Confidence threshold (default 0.5)
+ * @returns {Array<Object>} Call logs
+ */
+function getLowConfidenceCallLogs(threshold = 0.5) {
+  return stmts.getCallLogsByConfidence.all(threshold).map(parseCallLog);
+}
+
+/**
+ * Get failed call logs
+ * @returns {Array<Object>} Call logs
+ */
+function getFailedCallLogs() {
+  return stmts.getFailedCallLogs.all().map(parseCallLog);
+}
+
+/**
+ * Get escalated call logs
+ * @returns {Array<Object>} Call logs
+ */
+function getEscalatedCallLogs() {
+  return stmts.getEscalatedCallLogs.all().map(parseCallLog);
+}
+
+/**
+ * Parse call log row from database
+ * @param {Object} row - Database row
+ * @returns {Object} Parsed call log
+ */
+function parseCallLog(row) {
+  return {
+    callSid: row.call_sid,
+    customerPhone: row.customer_phone,
+    durationSeconds: row.duration_seconds,
+    transcript: row.transcript,
+    extractedOrder: row.extracted_order ? JSON.parse(row.extracted_order) : null,
+    validationErrors: JSON.parse(row.validation_errors || '[]'),
+    confidenceScore: row.confidence_score,
+    finalStatus: row.final_status,
+    sttConfidence: row.stt_confidence,
+    clarificationCount: row.clarification_count,
+    confusionCount: row.confusion_count,
+    stateHistory: JSON.parse(row.state_history || '[]'),
+    escalated: Boolean(row.escalated),
+    escalationReason: row.escalation_reason,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+/**
  * Close the database connection
  */
 function close() {
@@ -435,5 +666,13 @@ module.exports = {
   getAllMenuItems,
   saveModifier,
   getAllModifiers,
+  saveCallLog,
+  updateCallLog,
+  getCallLog,
+  getAllCallLogs,
+  getCallLogsByStatus,
+  getLowConfidenceCallLogs,
+  getFailedCallLogs,
+  getEscalatedCallLogs,
   close
 };

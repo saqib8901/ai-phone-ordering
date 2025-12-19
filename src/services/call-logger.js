@@ -1,0 +1,254 @@
+// src/services/call-logger.js
+const db = require('../lib/database');
+
+/**
+ * Call Logger Service
+ * Handles comprehensive call logging for observability and analytics
+ */
+
+class CallLogger {
+  constructor() {
+    this.activeCalls = new Map(); // In-memory cache of active calls
+  }
+
+  /**
+   * Start tracking a new call
+   * @param {string} callSid - Twilio call SID
+   * @param {string} customerPhone - Customer phone number
+   */
+  startCall(callSid, customerPhone) {
+    const callData = {
+      callSid,
+      customerPhone,
+      startTime: Date.now(),
+      transcript: [],
+      stateHistory: [],
+      clarificationCount: 0,
+      confusionCount: 0,
+      sttConfidences: [],
+      validationErrors: []
+    };
+
+    this.activeCalls.set(callSid, callData);
+
+    // Create initial database record
+    db.saveCallLog({
+      callSid,
+      customerPhone,
+      finalStatus: 'in_progress'
+    });
+
+    console.log(`[CallLogger] Started tracking call ${callSid} from ${customerPhone}`);
+  }
+
+  /**
+   * Log a message exchange
+   * @param {string} callSid - Call SID
+   * @param {string} role - 'user' or 'assistant'
+   * @param {string} content - Message content
+   * @param {number} sttConfidence - STT confidence (0-1), optional
+   */
+  logMessage(callSid, role, content, sttConfidence = 1.0) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) {
+      console.warn(`[CallLogger] Call ${callSid} not found in active calls`);
+      return;
+    }
+
+    call.transcript.push({
+      role,
+      content,
+      timestamp: Date.now(),
+      sttConfidence: role === 'user' ? sttConfidence : undefined
+    });
+
+    if (role === 'user' && sttConfidence < 1.0) {
+      call.sttConfidences.push(sttConfidence);
+    }
+  }
+
+  /**
+   * Log a state transition
+   * @param {string} callSid - Call SID
+   * @param {string} fromState - Previous state
+   * @param {string} toState - New state
+   * @param {string} reason - Reason for transition
+   */
+  logStateTransition(callSid, fromState, toState, reason = '') {
+    const call = this.activeCalls.get(callSid);
+    if (!call) return;
+
+    call.stateHistory.push({
+      fromState,
+      toState,
+      reason,
+      timestamp: Date.now()
+    });
+
+    console.log(`[CallLogger] ${callSid}: ${fromState} → ${toState} (${reason})`);
+  }
+
+  /**
+   * Increment clarification count
+   * @param {string} callSid - Call SID
+   */
+  incrementClarification(callSid) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) return;
+
+    call.clarificationCount++;
+    console.log(`[CallLogger] ${callSid}: Clarification count = ${call.clarificationCount}`);
+  }
+
+  /**
+   * Increment confusion count
+   * @param {string} callSid - Call SID
+   */
+  incrementConfusion(callSid) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) return;
+
+    call.confusionCount++;
+    console.log(`[CallLogger] ${callSid}: Confusion count = ${call.confusionCount}`);
+  }
+
+  /**
+   * Log validation errors
+   * @param {string} callSid - Call SID
+   * @param {Array<string>} errors - Validation errors
+   */
+  logValidationErrors(callSid, errors) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) return;
+
+    call.validationErrors.push(...errors);
+  }
+
+  /**
+   * Calculate overall confidence score
+   * @param {Object} call - Call data
+   * @returns {number} Confidence score (0-1)
+   */
+  calculateConfidenceScore(call) {
+    let score = 1.0;
+
+    // Factor 1: STT confidence (average of all user messages)
+    if (call.sttConfidences.length > 0) {
+      const avgSTT = call.sttConfidences.reduce((a, b) => a + b, 0) / call.sttConfidences.length;
+      score *= avgSTT;
+    }
+
+    // Factor 2: Clarification penalty (each clarification reduces confidence by 10%)
+    const clarificationPenalty = Math.min(call.clarificationCount * 0.1, 0.5);
+    score *= (1 - clarificationPenalty);
+
+    // Factor 3: Confusion penalty (each confusion reduces confidence by 15%)
+    const confusionPenalty = Math.min(call.confusionCount * 0.15, 0.6);
+    score *= (1 - confusionPenalty);
+
+    // Factor 4: Validation error penalty (each error reduces by 20%)
+    const validationPenalty = Math.min(call.validationErrors.length * 0.2, 0.6);
+    score *= (1 - validationPenalty);
+
+    return Math.max(score, 0);
+  }
+
+  /**
+   * End a call and save final log
+   * @param {string} callSid - Call SID
+   * @param {string} finalStatus - Final status (completed, failed, error, escalated)
+   * @param {Object} extractedOrder - Final extracted order
+   * @param {boolean} escalated - Whether call was escalated
+   * @param {string} escalationReason - Reason for escalation
+   */
+  endCall(callSid, finalStatus, extractedOrder = null, escalated = false, escalationReason = null) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) {
+      console.warn(`[CallLogger] Cannot end call ${callSid} - not found in active calls`);
+      return;
+    }
+
+    const durationSeconds = Math.floor((Date.now() - call.startTime) / 1000);
+    const confidenceScore = this.calculateConfidenceScore(call);
+
+    // Build transcript string
+    const transcriptText = call.transcript.map(msg =>
+      `[${msg.role.toUpperCase()}]: ${msg.content}`
+    ).join('\n');
+
+    // Calculate average STT confidence
+    const avgSTT = call.sttConfidences.length > 0
+      ? call.sttConfidences.reduce((a, b) => a + b, 0) / call.sttConfidences.length
+      : 1.0;
+
+    // Update database with final data
+    db.updateCallLog(callSid, {
+      customerPhone: call.customerPhone,
+      durationSeconds,
+      transcript: transcriptText,
+      extractedOrder,
+      validationErrors: call.validationErrors,
+      confidenceScore,
+      finalStatus,
+      sttConfidence: avgSTT,
+      clarificationCount: call.clarificationCount,
+      confusionCount: call.confusionCount,
+      stateHistory: call.stateHistory,
+      escalated,
+      escalationReason
+    });
+
+    console.log(`[CallLogger] Ended call ${callSid}: status=${finalStatus}, confidence=${confidenceScore.toFixed(2)}, duration=${durationSeconds}s`);
+
+    // Remove from active calls
+    this.activeCalls.delete(callSid);
+  }
+
+  /**
+   * Get active call data
+   * @param {string} callSid - Call SID
+   * @returns {Object|null} Active call data
+   */
+  getActiveCall(callSid) {
+    return this.activeCalls.get(callSid) || null;
+  }
+
+  /**
+   * Get all active calls
+   * @returns {Array<Object>} List of active calls
+   */
+  getActiveCalls() {
+    return Array.from(this.activeCalls.values());
+  }
+
+  /**
+   * Check if confidence is below threshold
+   * @param {string} callSid - Call SID
+   * @param {number} threshold - Confidence threshold (default 0.5)
+   * @returns {boolean} True if confidence is low
+   */
+  isLowConfidence(callSid, threshold = 0.5) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) return false;
+
+    const confidence = this.calculateConfidenceScore(call);
+    return confidence < threshold;
+  }
+
+  /**
+   * Get current confidence score for active call
+   * @param {string} callSid - Call SID
+   * @returns {number} Current confidence score
+   */
+  getCurrentConfidence(callSid) {
+    const call = this.activeCalls.get(callSid);
+    if (!call) return 1.0;
+
+    return this.calculateConfidenceScore(call);
+  }
+}
+
+// Singleton instance
+const callLogger = new CallLogger();
+
+module.exports = callLogger;
