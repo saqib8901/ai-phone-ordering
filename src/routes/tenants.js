@@ -1,0 +1,294 @@
+// src/routes/tenants.js
+const express = require('express');
+const router = express.Router();
+const dbMulti = require('../lib/database-multitenant');
+const db = require('../lib/database');
+
+/**
+ * GET /api/tenants
+ * Get all tenants (admin only)
+ */
+router.get('/', (req, res) => {
+  try {
+    const tenants = dbMulti.getAllTenants();
+
+    res.json({
+      success: true,
+      tenants: tenants.map(t => ({
+        id: t.id,
+        businessName: t.business_name,
+        businessType: t.business_type,
+        phoneNumber: t.phone_number,
+        email: t.email,
+        status: t.status,
+        twilioPhoneNumber: t.twilio_phone_number,
+        createdAt: t.created_at,
+        updatedAt: t.updated_at
+      }))
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Get all error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/tenants/:id
+ * Get tenant by ID
+ */
+router.get('/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const tenant = dbMulti.getTenant(parseInt(id));
+
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Get tenant settings
+    const settings = dbMulti.getTenantSettings(tenant.id);
+
+    // Get tenant users
+    const users = dbMulti.getUsersByTenant(tenant.id);
+
+    res.json({
+      success: true,
+      tenant: {
+        id: tenant.id,
+        businessName: tenant.business_name,
+        businessType: tenant.business_type,
+        phoneNumber: tenant.phone_number,
+        email: tenant.email,
+        status: tenant.status,
+        twilioPhoneNumber: tenant.twilio_phone_number,
+        settings,
+        users,
+        createdAt: tenant.created_at,
+        updatedAt: tenant.updated_at
+      }
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Get tenant error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * POST /api/tenants
+ * Create new tenant (admin only)
+ */
+router.post('/', async (req, res) => {
+  try {
+    const { businessName, businessType, phoneNumber, email, twilioPhoneNumber, adminUser } = req.body;
+
+    if (!businessName || !email) {
+      return res.status(400).json({
+        success: false,
+        error: 'Business name and email required'
+      });
+    }
+
+    // Create tenant
+    const tenantId = dbMulti.createTenant({
+      businessName,
+      businessType,
+      phoneNumber,
+      email,
+      twilioPhoneNumber
+    });
+
+    // Create admin user for this tenant if provided
+    let userId = null;
+    if (adminUser && adminUser.email && adminUser.password) {
+      userId = await dbMulti.createUser({
+        tenantId,
+        email: adminUser.email,
+        password: adminUser.password,
+        fullName: adminUser.fullName || 'Admin',
+        role: 'user'
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      tenantId,
+      userId,
+      message: 'Tenant created successfully'
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Create tenant error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * PUT /api/tenants/:id
+ * Update tenant (admin only)
+ */
+router.put('/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const { businessName, businessType, phoneNumber, email, status, twilioPhoneNumber } = req.body;
+
+    const tenant = dbMulti.getTenant(parseInt(id));
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    dbMulti.updateTenant(parseInt(id), {
+      businessName: businessName || tenant.business_name,
+      businessType: businessType || tenant.business_type,
+      phoneNumber: phoneNumber || tenant.phone_number,
+      email: email || tenant.email,
+      status: status || tenant.status,
+      twilioPhoneNumber: twilioPhoneNumber || tenant.twilio_phone_number
+    });
+
+    res.json({
+      success: true,
+      message: 'Tenant updated successfully'
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Update tenant error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/tenants/:id/stats
+ * Get tenant statistics
+ */
+router.get('/:id/stats', (req, res) => {
+  try {
+    const { id } = req.params;
+    const tenantId = parseInt(id);
+
+    const tenant = dbMulti.getTenant(tenantId);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Get call logs for this tenant
+    const allCalls = db.db.prepare(`
+      SELECT * FROM call_logs WHERE tenant_id = ? ORDER BY created_at DESC
+    `).all(tenantId);
+
+    const stats = {
+      totalCalls: allCalls.length,
+      completedCalls: allCalls.filter(c => c.final_status === 'completed').length,
+      failedCalls: allCalls.filter(c => c.final_status === 'failed').length,
+      escalatedCalls: allCalls.filter(c => c.escalated === 1).length,
+      avgConfidence: allCalls.length > 0
+        ? (allCalls.reduce((sum, c) => sum + (c.confidence_score || 0), 0) / allCalls.length).toFixed(2)
+        : '0.00',
+      avgDuration: allCalls.length > 0
+        ? Math.round(allCalls.reduce((sum, c) => sum + (c.duration_seconds || 0), 0) / allCalls.length)
+        : 0
+    };
+
+    // Get orders for this tenant
+    const orders = db.db.prepare(`
+      SELECT * FROM orders WHERE tenant_id = ?
+    `).all(tenantId);
+
+    res.json({
+      success: true,
+      stats: {
+        ...stats,
+        totalOrders: orders.length,
+        successRate: stats.totalCalls > 0
+          ? ((stats.completedCalls / stats.totalCalls) * 100).toFixed(1)
+          : '0.0'
+      }
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Get stats error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/tenants/:id/settings
+ * Get tenant settings
+ */
+router.get('/:id/settings', (req, res) => {
+  try {
+    const { id } = req.params;
+    const settings = dbMulti.getTenantSettings(parseInt(id));
+
+    if (!settings) {
+      return res.status(404).json({
+        success: false,
+        error: 'Settings not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      settings
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Get settings error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * PUT /api/tenants/:id/settings
+ * Update tenant settings
+ */
+router.put('/:id/settings', (req, res) => {
+  try {
+    const { id } = req.params;
+    const settings = req.body;
+
+    dbMulti.updateTenantSettings(parseInt(id), settings);
+
+    res.json({
+      success: true,
+      message: 'Settings updated successfully'
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Update settings error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+module.exports = router;

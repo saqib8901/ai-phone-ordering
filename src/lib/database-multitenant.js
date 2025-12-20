@@ -1,0 +1,632 @@
+// src/lib/database-multitenant.js
+const Database = require('better-sqlite3');
+const path = require('path');
+const bcrypt = require('bcrypt');
+
+const dbPath = process.env.DATABASE_PATH || path.join(__dirname, '../../data/customers.db');
+const dbDir = path.dirname(dbPath);
+const fs = require('fs');
+
+// Ensure data directory exists
+if (!fs.existsSync(dbDir)) {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
+
+const db = new Database(dbPath);
+
+// Enable WAL mode for better concurrent access
+db.pragma('journal_mode = WAL');
+
+// Create multi-tenant tables
+db.exec(`
+  -- Tenants table
+  CREATE TABLE IF NOT EXISTS tenants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    business_name TEXT NOT NULL,
+    business_type TEXT DEFAULT 'restaurant',
+    phone_number TEXT,
+    email TEXT,
+    status TEXT DEFAULT 'active',
+    twilio_phone_number TEXT UNIQUE,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  -- Users table (for authentication)
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    status TEXT DEFAULT 'active',
+    last_login INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+  );
+
+  -- Tenant settings
+  CREATE TABLE IF NOT EXISTS tenant_settings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL UNIQUE,
+    language TEXT DEFAULT 'en',
+    business_hours TEXT,
+    escalation_phone TEXT,
+    enable_auto_escalation INTEGER DEFAULT 1,
+    max_confusion_count INTEGER DEFAULT 3,
+    max_clarification_count INTEGER DEFAULT 4,
+    min_confidence_threshold REAL DEFAULT 0.4,
+    openai_api_key TEXT,
+    elevenlabs_api_key TEXT,
+    settings_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+  );
+
+  -- Activity log
+  CREATE TABLE IF NOT EXISTS activity_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER,
+    user_id INTEGER,
+    action TEXT NOT NULL,
+    resource_type TEXT,
+    resource_id INTEGER,
+    details TEXT,
+    ip_address TEXT,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+  CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
+  CREATE INDEX IF NOT EXISTS idx_activity_tenant ON activity_log(tenant_id);
+  CREATE INDEX IF NOT EXISTS idx_activity_user ON activity_log(user_id);
+  CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at);
+`);
+
+// Add tenant_id column to existing tables (migration)
+function addTenantIdColumns() {
+  const tables = ['menu_items', 'call_logs', 'orders'];
+
+  tables.forEach(table => {
+    try {
+      // Check if column exists
+      const columns = db.pragma(`table_info(${table})`);
+      const hasTenantId = columns.some(col => col.name === 'tenant_id');
+
+      if (!hasTenantId) {
+        console.log(`[Migration] Adding tenant_id to ${table}`);
+        db.exec(`ALTER TABLE ${table} ADD COLUMN tenant_id INTEGER DEFAULT 1`);
+        db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_tenant ON ${table}(tenant_id)`);
+      }
+    } catch (err) {
+      console.error(`[Migration] Error adding tenant_id to ${table}:`, err.message);
+    }
+  });
+}
+
+// Run migration
+addTenantIdColumns();
+
+// Prepared statements for multi-tenant operations
+
+const stmts = {
+  // ============================================
+  // TENANT OPERATIONS
+  // ============================================
+
+  insertTenant: db.prepare(`
+    INSERT INTO tenants (business_name, business_type, phone_number, email, status, twilio_phone_number, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `),
+
+  updateTenant: db.prepare(`
+    UPDATE tenants
+    SET business_name = ?, business_type = ?, phone_number = ?, email = ?, status = ?, twilio_phone_number = ?, updated_at = ?
+    WHERE id = ?
+  `),
+
+  getTenant: db.prepare(`
+    SELECT * FROM tenants WHERE id = ?
+  `),
+
+  getTenantByPhone: db.prepare(`
+    SELECT * FROM tenants WHERE twilio_phone_number = ?
+  `),
+
+  getAllTenants: db.prepare(`
+    SELECT * FROM tenants ORDER BY created_at DESC
+  `),
+
+  deleteTenant: db.prepare(`
+    DELETE FROM tenants WHERE id = ?
+  `),
+
+  // ============================================
+  // USER OPERATIONS
+  // ============================================
+
+  insertUser: db.prepare(`
+    INSERT INTO users (tenant_id, email, password_hash, full_name, role, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `),
+
+  updateUser: db.prepare(`
+    UPDATE users
+    SET full_name = ?, role = ?, status = ?, updated_at = ?
+    WHERE id = ?
+  `),
+
+  updateUserPassword: db.prepare(`
+    UPDATE users
+    SET password_hash = ?, updated_at = ?
+    WHERE id = ?
+  `),
+
+  updateUserLastLogin: db.prepare(`
+    UPDATE users
+    SET last_login = ?
+    WHERE id = ?
+  `),
+
+  getUserById: db.prepare(`
+    SELECT * FROM users WHERE id = ?
+  `),
+
+  getUserByEmail: db.prepare(`
+    SELECT * FROM users WHERE email = ?
+  `),
+
+  getUsersByTenant: db.prepare(`
+    SELECT * FROM users WHERE tenant_id = ? ORDER BY created_at DESC
+  `),
+
+  getAllUsers: db.prepare(`
+    SELECT u.*, t.business_name as tenant_name
+    FROM users u
+    LEFT JOIN tenants t ON u.tenant_id = t.id
+    ORDER BY u.created_at DESC
+  `),
+
+  deleteUser: db.prepare(`
+    DELETE FROM users WHERE id = ?
+  `),
+
+  // ============================================
+  // TENANT SETTINGS
+  // ============================================
+
+  insertTenantSettings: db.prepare(`
+    INSERT INTO tenant_settings (tenant_id, language, business_hours, escalation_phone, enable_auto_escalation, max_confusion_count, max_clarification_count, min_confidence_threshold, openai_api_key, elevenlabs_api_key, settings_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `),
+
+  updateTenantSettings: db.prepare(`
+    UPDATE tenant_settings
+    SET language = ?, business_hours = ?, escalation_phone = ?, enable_auto_escalation = ?, max_confusion_count = ?, max_clarification_count = ?, min_confidence_threshold = ?, openai_api_key = ?, elevenlabs_api_key = ?, settings_json = ?, updated_at = ?
+    WHERE tenant_id = ?
+  `),
+
+  getTenantSettings: db.prepare(`
+    SELECT * FROM tenant_settings WHERE tenant_id = ?
+  `),
+
+  // ============================================
+  // ACTIVITY LOG
+  // ============================================
+
+  insertActivity: db.prepare(`
+    INSERT INTO activity_log (tenant_id, user_id, action, resource_type, resource_id, details, ip_address, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `),
+
+  getActivityByTenant: db.prepare(`
+    SELECT a.*, u.email as user_email, u.full_name as user_name
+    FROM activity_log a
+    LEFT JOIN users u ON a.user_id = u.id
+    WHERE a.tenant_id = ?
+    ORDER BY a.created_at DESC
+    LIMIT 100
+  `),
+
+  getAllActivity: db.prepare(`
+    SELECT a.*, u.email as user_email, u.full_name as user_name, t.business_name as tenant_name
+    FROM activity_log a
+    LEFT JOIN users u ON a.user_id = u.id
+    LEFT JOIN tenants t ON a.tenant_id = t.id
+    ORDER BY a.created_at DESC
+    LIMIT 100
+  `)
+};
+
+// ============================================
+// TENANT FUNCTIONS
+// ============================================
+
+/**
+ * Create a new tenant
+ * @param {Object} params
+ * @param {string} params.businessName - Business name
+ * @param {string} params.businessType - Business type (restaurant, hvac, etc.)
+ * @param {string} params.phoneNumber - Contact phone
+ * @param {string} params.email - Contact email
+ * @param {string} params.twilioPhoneNumber - Assigned Twilio number
+ * @returns {number} Tenant ID
+ */
+function createTenant({ businessName, businessType = 'restaurant', phoneNumber, email, twilioPhoneNumber }) {
+  const now = Date.now();
+  const result = stmts.insertTenant.run(
+    businessName,
+    businessType,
+    phoneNumber,
+    email,
+    'active',
+    twilioPhoneNumber,
+    now,
+    now
+  );
+
+  const tenantId = result.lastInsertRowid;
+
+  // Create default settings for tenant
+  createTenantSettings({ tenantId });
+
+  logActivity({
+    tenantId,
+    action: 'tenant_created',
+    resourceType: 'tenant',
+    resourceId: tenantId,
+    details: JSON.stringify({ businessName, businessType })
+  });
+
+  return tenantId;
+}
+
+/**
+ * Update tenant
+ * @param {number} id - Tenant ID
+ * @param {Object} params - Update params
+ */
+function updateTenant(id, { businessName, businessType, phoneNumber, email, status, twilioPhoneNumber }) {
+  const now = Date.now();
+  stmts.updateTenant.run(
+    businessName,
+    businessType,
+    phoneNumber,
+    email,
+    status,
+    twilioPhoneNumber,
+    now,
+    id
+  );
+
+  logActivity({
+    tenantId: id,
+    action: 'tenant_updated',
+    resourceType: 'tenant',
+    resourceId: id
+  });
+}
+
+/**
+ * Get tenant by ID
+ * @param {number} id - Tenant ID
+ * @returns {Object|null} Tenant or null
+ */
+function getTenant(id) {
+  return stmts.getTenant.get(id) || null;
+}
+
+/**
+ * Get tenant by Twilio phone number
+ * @param {string} phoneNumber - Twilio phone number
+ * @returns {Object|null} Tenant or null
+ */
+function getTenantByPhone(phoneNumber) {
+  return stmts.getTenantByPhone.get(phoneNumber) || null;
+}
+
+/**
+ * Get all tenants
+ * @returns {Array<Object>} Tenants
+ */
+function getAllTenants() {
+  return stmts.getAllTenants.all();
+}
+
+/**
+ * Delete tenant
+ * @param {number} id - Tenant ID
+ */
+function deleteTenant(id) {
+  stmts.deleteTenant.run(id);
+
+  logActivity({
+    tenantId: id,
+    action: 'tenant_deleted',
+    resourceType: 'tenant',
+    resourceId: id
+  });
+}
+
+// ============================================
+// USER FUNCTIONS
+// ============================================
+
+/**
+ * Create a new user
+ * @param {Object} params
+ * @param {number|null} params.tenantId - Tenant ID (null for admin)
+ * @param {string} params.email - User email
+ * @param {string} params.password - Plain password (will be hashed)
+ * @param {string} params.fullName - Full name
+ * @param {string} params.role - Role (admin, user)
+ * @returns {number} User ID
+ */
+async function createUser({ tenantId = null, email, password, fullName, role = 'user' }) {
+  const now = Date.now();
+  const passwordHash = await bcrypt.hash(password, 10);
+
+  const result = stmts.insertUser.run(
+    tenantId,
+    email.toLowerCase(),
+    passwordHash,
+    fullName,
+    role,
+    'active',
+    now,
+    now
+  );
+
+  const userId = result.lastInsertRowid;
+
+  logActivity({
+    tenantId,
+    userId,
+    action: 'user_created',
+    resourceType: 'user',
+    resourceId: userId,
+    details: JSON.stringify({ email, role })
+  });
+
+  return userId;
+}
+
+/**
+ * Verify user credentials
+ * @param {string} email - User email
+ * @param {string} password - Plain password
+ * @returns {Object|null} User object or null if invalid
+ */
+async function verifyUser(email, password) {
+  const user = stmts.getUserByEmail.get(email.toLowerCase());
+
+  if (!user || user.status !== 'active') {
+    return null;
+  }
+
+  const validPassword = await bcrypt.compare(password, user.password_hash);
+
+  if (!validPassword) {
+    return null;
+  }
+
+  // Update last login
+  stmts.updateUserLastLogin.run(Date.now(), user.id);
+
+  // Don't return password hash
+  const { password_hash, ...userWithoutPassword } = user;
+
+  return userWithoutPassword;
+}
+
+/**
+ * Get user by ID
+ * @param {number} id - User ID
+ * @returns {Object|null} User or null
+ */
+function getUserById(id) {
+  const user = stmts.getUserById.get(id);
+  if (!user) return null;
+
+  const { password_hash, ...userWithoutPassword } = user;
+  return userWithoutPassword;
+}
+
+/**
+ * Get user by email
+ * @param {string} email - User email
+ * @returns {Object|null} User or null
+ */
+function getUserByEmail(email) {
+  const user = stmts.getUserByEmail.get(email.toLowerCase());
+  if (!user) return null;
+
+  const { password_hash, ...userWithoutPassword } = user;
+  return userWithoutPassword;
+}
+
+/**
+ * Get all users for a tenant
+ * @param {number} tenantId - Tenant ID
+ * @returns {Array<Object>} Users
+ */
+function getUsersByTenant(tenantId) {
+  return stmts.getUsersByTenant.all(tenantId).map(user => {
+    const { password_hash, ...userWithoutPassword } = user;
+    return userWithoutPassword;
+  });
+}
+
+/**
+ * Get all users (admin only)
+ * @returns {Array<Object>} Users
+ */
+function getAllUsers() {
+  return stmts.getAllUsers.all().map(user => {
+    const { password_hash, ...userWithoutPassword } = user;
+    return userWithoutPassword;
+  });
+}
+
+// ============================================
+// TENANT SETTINGS FUNCTIONS
+// ============================================
+
+/**
+ * Create tenant settings
+ * @param {Object} params
+ * @param {number} params.tenantId - Tenant ID
+ * @param {Object} params.settings - Settings object
+ */
+function createTenantSettings({ tenantId, ...settings }) {
+  const now = Date.now();
+  const defaults = {
+    language: 'en',
+    businessHours: null,
+    escalationPhone: null,
+    enableAutoEscalation: 1,
+    maxConfusionCount: 3,
+    maxClarificationCount: 4,
+    minConfidenceThreshold: 0.4,
+    openaiApiKey: null,
+    elevenlabsApiKey: null,
+    settingsJson: null
+  };
+
+  const merged = { ...defaults, ...settings };
+
+  stmts.insertTenantSettings.run(
+    tenantId,
+    merged.language,
+    merged.businessHours,
+    merged.escalationPhone,
+    merged.enableAutoEscalation,
+    merged.maxConfusionCount,
+    merged.maxClarificationCount,
+    merged.minConfidenceThreshold,
+    merged.openaiApiKey,
+    merged.elevenlabsApiKey,
+    merged.settingsJson,
+    now,
+    now
+  );
+}
+
+/**
+ * Get tenant settings
+ * @param {number} tenantId - Tenant ID
+ * @returns {Object|null} Settings or null
+ */
+function getTenantSettings(tenantId) {
+  return stmts.getTenantSettings.get(tenantId) || null;
+}
+
+/**
+ * Update tenant settings
+ * @param {number} tenantId - Tenant ID
+ * @param {Object} settings - Settings to update
+ */
+function updateTenantSettings(tenantId, settings) {
+  const current = getTenantSettings(tenantId);
+  const merged = { ...current, ...settings };
+  const now = Date.now();
+
+  stmts.updateTenantSettings.run(
+    merged.language,
+    merged.business_hours,
+    merged.escalation_phone,
+    merged.enable_auto_escalation,
+    merged.max_confusion_count,
+    merged.max_clarification_count,
+    merged.min_confidence_threshold,
+    merged.openai_api_key,
+    merged.elevenlabs_api_key,
+    merged.settings_json,
+    now,
+    tenantId
+  );
+
+  logActivity({
+    tenantId,
+    action: 'settings_updated',
+    resourceType: 'settings',
+    resourceId: tenantId
+  });
+}
+
+// ============================================
+// ACTIVITY LOG FUNCTIONS
+// ============================================
+
+/**
+ * Log an activity
+ * @param {Object} params
+ * @param {number} params.tenantId - Tenant ID
+ * @param {number} params.userId - User ID
+ * @param {string} params.action - Action name
+ * @param {string} params.resourceType - Resource type
+ * @param {number} params.resourceId - Resource ID
+ * @param {string} params.details - JSON details
+ * @param {string} params.ipAddress - IP address
+ */
+function logActivity({ tenantId = null, userId = null, action, resourceType = null, resourceId = null, details = null, ipAddress = null }) {
+  const now = Date.now();
+  stmts.insertActivity.run(
+    tenantId,
+    userId,
+    action,
+    resourceType,
+    resourceId,
+    details,
+    ipAddress,
+    now
+  );
+}
+
+/**
+ * Get activity for a tenant
+ * @param {number} tenantId - Tenant ID
+ * @returns {Array<Object>} Activity logs
+ */
+function getActivityByTenant(tenantId) {
+  return stmts.getActivityByTenant.all(tenantId);
+}
+
+/**
+ * Get all activity (admin only)
+ * @returns {Array<Object>} Activity logs
+ */
+function getAllActivity() {
+  return stmts.getAllActivity.all();
+}
+
+module.exports = {
+  db,
+  // Tenant operations
+  createTenant,
+  updateTenant,
+  getTenant,
+  getTenantByPhone,
+  getAllTenants,
+  deleteTenant,
+  // User operations
+  createUser,
+  verifyUser,
+  getUserById,
+  getUserByEmail,
+  getUsersByTenant,
+  getAllUsers,
+  // Settings operations
+  createTenantSettings,
+  getTenantSettings,
+  updateTenantSettings,
+  // Activity log
+  logActivity,
+  getActivityByTenant,
+  getAllActivity
+};

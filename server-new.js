@@ -22,6 +22,8 @@ const voiceRoutes = require('./src/routes/voice');
 const adminRoutes = require('./src/routes/admin');
 const menuRoutes = require('./src/routes/menu');
 const callsRoutes = require('./src/routes/calls');
+const authRoutes = require('./src/routes/auth');
+const tenantsRoutes = require('./src/routes/tenants');
 
 // Create Express app
 const app = express();
@@ -65,6 +67,8 @@ app.use('/twilio', voiceRoutes);
 app.use('/admin', adminRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/calls', callsRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/tenants', tenantsRoutes);
 
 // Periodic retry of failed Square orders (every 5 minutes)
 setInterval(async () => {

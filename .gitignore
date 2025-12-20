@@ -48,3 +48,6 @@ temp/
 
 # OS
 Thumbs.db
+frontend/.next
+frontend/.env.local
+.env
