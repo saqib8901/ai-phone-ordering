@@ -7,16 +7,20 @@ export default withAuth(
     const path = req.nextUrl.pathname
 
     // Admin routes - require admin role
-    if (path.startsWith('/admin/dashboard')) {
+    if (path.startsWith('/admin')) {
       if (token?.role !== 'admin') {
-        return NextResponse.redirect(new URL('/login', req.url))
+        // Redirect non-admin users to their dashboard or login
+        if (token?.role === 'user') {
+          return NextResponse.redirect(new URL('/dashboard', req.url))
+        }
+        return NextResponse.redirect(new URL('/auth/login', req.url))
       }
     }
 
     // User dashboard routes - require user or admin role
     if (path.startsWith('/dashboard')) {
       if (!token || (token.role !== 'user' && token.role !== 'admin')) {
-        return NextResponse.redirect(new URL('/login', req.url))
+        return NextResponse.redirect(new URL('/auth/login', req.url))
       }
     }
 
@@ -31,5 +35,5 @@ export default withAuth(
 
 // Protect these routes
 export const config = {
-  matcher: ['/dashboard/:path*', '/admin/dashboard/:path*'],
+  matcher: ['/dashboard/:path*', '/admin/:path*'],
 }
