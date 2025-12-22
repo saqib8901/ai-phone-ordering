@@ -15,10 +15,11 @@ export const authOptions: NextAuthOptions = {
         }
 
         try {
-          // Call backend API to verify credentials via rewrite
-          console.log('[Auth] Attempting login to backend')
+          // Call backend API to verify credentials
+          const backendUrl = process.env.BACKEND_URL || 'https://ai-phone-ordering-tv3y.onrender.com'
+          console.log('[Auth] Attempting login to:', backendUrl)
 
-          const response = await fetch(`/api/backend/auth/login`, {
+          const response = await fetch(`${backendUrl}/api/auth/login`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
