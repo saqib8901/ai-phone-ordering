@@ -1,6 +1,7 @@
 # Dependencies
 node_modules/
-package-lock.json
+# Ignore root package-lock but keep frontend's
+/package-lock.json
 yarn.lock
 
 # Environment variables
