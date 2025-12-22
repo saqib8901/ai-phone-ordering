@@ -7,7 +7,7 @@ const nextConfig = {
   async rewrites() {
     return [
       {
-        source: '/api/:path*',
+        source: '/api/backend/:path*',
         destination: `${process.env.BACKEND_URL || 'http://localhost:3000'}/api/:path*`,
       },
     ];
