@@ -175,12 +175,13 @@ export default function OrdersPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filteredOrders.map(order => (
-            <Card
+            <div
               key={order.call_sid}
-              className="cursor-pointer hover:shadow-md transition-shadow"
+              className="cursor-pointer"
               onClick={() => setSelectedOrder(order)}
             >
-              <div className="flex justify-between items-start mb-4">
+              <Card className="hover:shadow-md transition-shadow">
+                <div className="flex justify-between items-start mb-4">
                 <div>
                   <h3 className="text-lg font-semibold text-gray-900">
                     {order.customer_name || order.customer_phone}
@@ -222,7 +223,8 @@ export default function OrdersPage() {
                   </p>
                 </div>
               )}
-            </Card>
+              </Card>
+            </div>
           ))}
         </div>
       )}
