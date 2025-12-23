@@ -1,6 +1,12 @@
-# AI Phone Ordering System v2.0
+# AI Phone Ordering System - Backend API v2.0
 
-A production-ready, multilingual AI-powered phone ordering system built with Node.js, OpenAI, Twilio, and Square.
+A production-ready, multilingual AI-powered phone ordering **backend API** built with Node.js, OpenAI, Twilio, and Square.
+
+**🎨 Frontend Agnostic:** This is a backend-only REST API. Build your frontend with Lovable, React, Vue, or any framework.
+
+**🌐 Live API:** https://ai-phone-ordering-tv3y.onrender.com
+
+**📖 Full API Documentation:** See [BACKEND_API.md](./BACKEND_API.md) for all endpoints and examples.
 
 ## ✨ Features
 
