@@ -1037,22 +1037,59 @@ app.post("/twilio/voice", twilioWebhookAuth, async (req, res) => {
   const callSid = req.body.CallSid;
   const session = getSession(callSid);
 
+  // Enable call recording
   const twiml = new twilio.twiml.VoiceResponse();
+  twiml.record({
+    maxLength: 300, // 5 minutes max
+    transcribe: false,
+    recordingStatusCallback: `${process.env.BASE_URL || ''}/twilio/recording-status`
+  });
+
   const gather = twiml.gather(gatherOpts(session));
 
+  // Start naturally in English - detect language from first response
   saySSML(
     gather,
-    `${pick(
-      H.openers
-    )} <break time="250ms"/> I can speak English, Spanish, and Chinese. What language would you like to use today?`,
-    { rate: "92%", session }
+    `${pick(H.openers)} <break time="200ms"/> What can I get started for you today?`,
+    { rate: "94%", session }
   );
 
   res.type("text/xml").send(twiml.toString());
 });
 
+// ==== Twilio: Recording Status Callback ====
+app.post("/twilio/recording-status", twilioWebhookAuth, (req, res) => {
+  const { RecordingSid, RecordingUrl, CallSid, RecordingStatus } = req.body;
+
+  if (RecordingStatus === 'completed') {
+    console.log(JSON.stringify({
+      event: 'recording_completed',
+      callSid: CallSid,
+      recordingSid: RecordingSid,
+      url: RecordingUrl
+    }));
+    // Could save to database here
+  }
+
+  res.status(200).send('OK');
+});
+
+// ==== Response Cache for Common Phrases ====
+const responseCache = new Map();
+function getCachedResponse(key) {
+  return responseCache.get(key);
+}
+function setCachedResponse(key, value) {
+  responseCache.set(key, value);
+  // Limit cache size to 100 entries
+  if (responseCache.size > 100) {
+    const firstKey = responseCache.keys().next().value;
+    responseCache.delete(firstKey);
+  }
+}
+
 // ==== Twilio: Assistant ====
-const OPENAI_TIMEOUT_MS = parseInt(process.env.OPENAI_TIMEOUT_MS || "2500", 10);
+const OPENAI_TIMEOUT_MS = parseInt(process.env.OPENAI_TIMEOUT_MS || "1800", 10); // Reduced for lower latency
 
 app.post("/twilio/assistant", twilioWebhookAuth, async (req, res) => {
   const T0 = Date.now();
@@ -1073,41 +1110,16 @@ app.post("/twilio/assistant", twilioWebhookAuth, async (req, res) => {
 
   session.messages.push({ role: "user", content: speech });
 
-  // === Initial language selection step ===
+  // === Auto-detect language from first utterance ===
   if (!session.languageConfirmed) {
     const detected = detectLanguageKey(speech);
 
-    if (detected && LANGUAGE_OPTIONS[detected]) {
-      session.langKey = detected;
-      session.languageConfirmed = true;
+    // Default to English if no specific language detected
+    session.langKey = detected || 'en';
+    session.languageConfirmed = true;
 
-      const gather = twiml.gather(gatherOpts(session));
-
-      let reply;
-      if (detected === "es") {
-        reply = "Perfecto, te ayudaré en español. ¿Qué te gustaría pedir hoy?";
-      } else if (detected === "zh") {
-        reply = "太好了，我可以用中文帮你点餐。请问今天想点什么？";
-      } else {
-        const langName = LANGUAGE_OPTIONS[detected].name;
-        reply = `Perfect, I’ll help you in ${langName}. What can I get started for you?`;
-      }
-
-      saySSML(gather, reply, { rate: "92%", session });
-      session.messages.push({ role: "assistant", content: reply });
-
-      log({ path: "set_language", lang: detected });
-      return res.type("text/xml").send(twiml.toString());
-    } else {
-      const gather = twiml.gather(gatherOpts(session));
-      const reply =
-        "Sorry, I didn’t catch that. You can say English, Spanish, or Chinese.";
-      saySSML(gather, reply, { session });
-      session.messages.push({ role: "assistant", content: reply });
-
-      log({ path: "ask_language_again" });
-      return res.type("text/xml").send(twiml.toString());
-    }
+    log({ path: "language_auto_detected", lang: session.langKey });
+    // Continue to normal order processing - no explicit language confirmation
   }
 
   // === Mid-call language switch ===
