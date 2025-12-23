@@ -1,7 +1,5 @@
 # Dependencies
 node_modules/
-# Ignore root package-lock but keep frontend's
-/package-lock.json
 yarn.lock
 
 # Environment variables
@@ -29,10 +27,12 @@ yarn-error.log*
 # Testing
 coverage/
 .nyc_output/
+tests/
 
-# IDE
+# IDE & Editor
 .vscode/
 .idea/
+.claude/
 *.swp
 *.swo
 *~
@@ -49,6 +49,7 @@ temp/
 
 # OS
 Thumbs.db
-frontend/.next
-frontend/.env.local
-.env
+
+# Old/Deprecated
+public/
+frontend/
