@@ -973,10 +973,11 @@ function gatherOpts(session) {
     input: "speech",
     action: "/twilio/assistant",
     method: "POST",
-    timeout: 4,
+    timeout: 3, // Reduced from 4s - faster timeout for interrupts
     language: lang.code,
     speechTimeout: "auto",
-    bargeIn: true
+    bargeIn: true, // Already enabled - customer can interrupt AI
+    partialResultCallback: "/twilio/partial-results" // For real-time speech recognition
   };
 }
 
@@ -1069,6 +1070,23 @@ app.post("/twilio/recording-status", twilioWebhookAuth, (req, res) => {
       url: RecordingUrl
     }));
     // Could save to database here
+  }
+
+  res.status(200).send('OK');
+});
+
+// ==== Twilio: Partial Results (for faster interrupts) ====
+app.post("/twilio/partial-results", twilioWebhookAuth, (req, res) => {
+  const { CallSid, UnstableSpeechResult, Stability } = req.body;
+
+  // Log partial speech for debugging/analytics
+  if (UnstableSpeechResult && Stability > 0.5) {
+    console.log(JSON.stringify({
+      event: 'partial_speech',
+      callSid: CallSid,
+      text: UnstableSpeechResult,
+      stability: Stability
+    }));
   }
 
   res.status(200).send('OK');
