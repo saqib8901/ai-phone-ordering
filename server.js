@@ -68,6 +68,21 @@ const audioDir = path.join(__dirname, "audio-responses");
 if (!fs.existsSync(audioDir)) fs.mkdirSync(audioDir);
 app.use("/audio", express.static(audioDir));
 
+// ==== API Routes ====
+const authRoutes = require('./src/routes/auth');
+const setupRoutes = require('./src/routes/setup');
+const tenantRoutes = require('./src/routes/tenants');
+const menuRoutes = require('./src/routes/menu');
+const callRoutes = require('./src/routes/calls');
+const adminRoutes = require('./src/routes/admin');
+
+app.use('/api/auth', authRoutes);
+app.use('/api/setup', setupRoutes);
+app.use('/api/tenants', tenantRoutes);
+app.use('/api/menu', menuRoutes);
+app.use('/api/calls', callRoutes);
+app.use('/api/admin', adminRoutes);
+
 // ==== Personas ====
 const STYLE = (process.env.HOSPITALITY_STYLE || "cheerful").toLowerCase();
 const PERSONAS = {
