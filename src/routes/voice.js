@@ -17,6 +17,13 @@ const callLogger = require('../services/call-logger');
 const { stateMachine, STATES } = require('../lib/call-state-machine');
 const { shouldEscalate, escalateCall, detectManualEscalation } = require('../lib/escalation');
 
+// NEW: Import enhanced backend systems
+const { ConversationStateMachine } = require('../lib/conversation-state');
+const { getCachedResponse, setCachedResponse } = require('../lib/response-cache');
+const { openaiBreaker, elevenLabsBreaker } = require('../lib/circuit-breaker');
+const { MetricsCollector } = require('../lib/metrics');
+const { OrderModificationHandler } = require('../lib/order-modification');
+
 const FAST_ROUTER_ENABLED = process.env.FAST_ROUTER_ENABLED === 'true';
 
 // Optional Twilio webhook validation

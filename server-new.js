@@ -70,6 +70,25 @@ app.get('/', (req, res) => {
   res.send(`AI Ordering (style=${style}) is running 🍕☎️`);
 });
 
+// Metrics endpoint
+app.get('/metrics', (req, res) => {
+  const { MetricsCollector } = require('./src/lib/metrics');
+  const { getAllCircuitStates } = require('./src/lib/circuit-breaker');
+  const { getCacheStats } = require('./src/lib/response-cache');
+
+  const snapshot = MetricsCollector.getSnapshot();
+  const circuitStates = getAllCircuitStates();
+  const cacheStats = getCacheStats();
+
+  res.json({
+    ...snapshot,
+    circuitBreakers: circuitStates,
+    cacheStats,
+    serverUptime: process.uptime(),
+    timestamp: new Date().toISOString()
+  });
+});
+
 // Test Square connection
 app.get('/test-square', async (req, res) => {
   const result = await squareService.testConnection();

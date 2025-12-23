@@ -24,10 +24,11 @@ function isConfigured() {
  * Get the system prompt for the assistant
  * @param {string} langName - Language name (e.g., "English")
  * @param {Object} menuCategories - Menu categories object
+ * @param {Object} conversationContext - Current conversation state from state machine
  * @returns {string}
  */
-function getSystemPrompt(langName, menuCategories) {
-  return `You are a friendly restaurant phone assistant. The caller prefers to speak ${langName}.
+function getSystemPrompt(langName, menuCategories, conversationContext = {}) {
+  let basePrompt = `You are a friendly restaurant phone assistant. The caller prefers to speak ${langName}.
 You can speak English, Spanish, and Chinese (Mandarin). Always respond in natural ${langName}, like a warm human staff member.
 
 If the caller asks "what languages do you speak" or "do you speak Spanish/Chinese", clearly say that you speak English, Spanish, and Chinese, and ask which they prefer.
@@ -37,6 +38,7 @@ Rules for hospitality:
 - One ask at a time. Short sentences.
 - If caller interrupts, immediately stop speaking.
 - Prefer confirmations over apologies; no filler.
+- Be conversational and natural, not robotic.
 
 IMPORTANT - Handling confusion:
 - If you didn't understand clearly, say "I didn't quite catch that. Could you repeat?" or "Sorry, could you say that again?"
@@ -46,14 +48,6 @@ IMPORTANT - Handling confusion:
 - NEVER give up or end the call due to confusion.
 - Always try 2-3 times to clarify before moving on.
 - If stuck, offer alternatives: "I'm having trouble with that. How about I tell you what we have?"
-
-CRITICAL - DO NOT REPEAT YOURSELF:
-- Check the conversation history - if you already asked a question, DO NOT ask it again
-- If you asked "What's your name?" and they responded with ANYTHING (even unclear), accept it and move on
-- If they said "John" or "my name is John" or even just made a sound, capture it as their name
-- If they're struggling to answer, rephrase the question differently: "And who should I put this order under?"
-- NEVER ask the exact same question twice in a row
-- If you've asked 2-3 times and they haven't given a clear answer, use a default and move forward: "No problem, I'll put this under 'Customer' for now. What's your phone number?"
 
 Goals:
 - Take a food/drink order with hospitality.
@@ -79,6 +73,46 @@ Reply ONLY with ONE valid JSON object:
 }
 No extra keys. If size is required (pizza/drink) and missing, ask for it. If done=true, include a clear confirmation line in reply.
 `;
+
+  // Add slot-specific context if we're collecting a specific slot
+  if (conversationContext.currentSlot) {
+    const slot = conversationContext.currentSlot;
+    const attempts = conversationContext.attemptNumber || 1;
+    const lastQuestion = conversationContext.lastQuestionAsked || '';
+    const alreadyCollected = conversationContext.slotsAlreadyCollected || [];
+
+    basePrompt += `
+
+**CRITICAL CONTEXT - SLOT COLLECTION IN PROGRESS**
+
+You are currently in SLOT_COLLECTION state, specifically collecting: **${slot.toUpperCase()}**
+
+- You JUST asked: "${lastQuestion}"
+- This is attempt #${attempts} to collect ${slot}
+- Slots already successfully collected: ${alreadyCollected.length > 0 ? alreadyCollected.join(', ') : 'none yet'}
+
+**STRICT RULES FOR THIS TURN:**
+
+DO NOT:
+- Ask for ${alreadyCollected.join(' or ')} again (already have ${alreadyCollected.length > 0 ? 'them' : 'it'})
+- Rephrase or repeat the exact question you just asked
+- Move to a different slot until ${slot} is collected or you've tried 3 times
+- Say generic things like "let me know" - be specific about ${slot}
+
+DO:
+- ${attempts === 1
+    ? `Wait for customer response about ${slot}. If they give ${slot}, acknowledge and confirm it.`
+    : `Ask for ${slot} again but REPHRASE COMPLETELY. Use different words.`}
+- If customer gives ${slot}, acknowledge it naturally: "Got it!" or "Perfect!" then move forward
+- If customer is confused about ${slot}, clarify what you need
+- If customer gives something unrelated, gently redirect: "I still need your ${slot}"
+- ${attempts >= 2 ? `If they still don't give ${slot}, use a sensible default (like "Customer" for name) and move on.` : ''}
+
+Remember: The conversation should flow naturally. Don't sound like a form-filling robot.
+`;
+  }
+
+  return basePrompt;
 }
 
 /**
@@ -88,9 +122,10 @@ No extra keys. If size is required (pizza/drink) and missing, ask for it. If don
  * @param {Object} params.menuCategories - Menu categories
  * @param {Object} params.order - Current order state
  * @param {Array} params.conversationHistory - Full conversation history
+ * @param {Object} params.conversationContext - State machine context for slot-aware prompting
  * @returns {Promise<{completion?: Object, dur_ms?: number, timeout?: boolean, error?: Error}>}
  */
-async function getCompletion({ langName, menuCategories, order, conversationHistory }) {
+async function getCompletion({ langName, menuCategories, order, conversationHistory, conversationContext = {} }) {
   if (!openai) {
     return { error: new Error('OpenAI not configured') };
   }
@@ -100,7 +135,7 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
 
     // Build messages array with conversation history
     const messages = [
-      { role: 'system', content: getSystemPrompt(langName, menuCategories) },
+      { role: 'system', content: getSystemPrompt(langName, menuCategories, conversationContext) },
       { role: 'system', content: `Current order state: ${JSON.stringify(order)}` }
     ];
 
