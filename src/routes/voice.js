@@ -91,6 +91,15 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const customerPhone = req.body.From;
   const session = getSession(callSid);
 
+  // NEW: Initialize conversation state machine
+  if (!session.convStateMachine) {
+    session.convStateMachine = new ConversationStateMachine(callSid);
+    session.convStateMachine.transition('GREETING');
+  }
+
+  // Record metrics
+  MetricsCollector.recordCallStart(callSid, customerPhone);
+
   // Initialize call tracking
   callLogger.startCall(callSid, customerPhone);
   stateMachine.initialize(callSid, false);
@@ -110,6 +119,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 
   // Log initial greeting
   callLogger.logMessage(callSid, 'assistant', greeting);
+  session.messages.push({ role: 'assistant', content: greeting });
 
   res.type('text/xml').send(twiml.toString());
 });
@@ -122,15 +132,23 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   const T0 = Date.now();
   const callSid = req.body.CallSid;
   const speech = (req.body.SpeechResult || '').trim();
+  const sttConfidence = parseFloat(req.body.Confidence || '1.0');
   const twiml = new twilio.twiml.VoiceResponse();
   const session = getSession(callSid);
 
   const log = (extra = {}) =>
     console.log(JSON.stringify({ callSid, latency_ms: Date.now() - T0, ...extra }));
 
+  // Get or create state machine
+  if (!session.convStateMachine) {
+    session.convStateMachine = new ConversationStateMachine(callSid);
+  }
+  const convSM = session.convStateMachine;
+
   // No speech detected
   if (!speech) {
     session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;
+    MetricsCollector.recordClarification(callSid, 'no_speech');
     callLogger.incrementClarification(callSid);
 
     const gather = twiml.gather(gatherOpts(session));
@@ -156,8 +174,12 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   session.messages.push({ role: 'user', content: speech });
 
   // Log user message
-  const sttConfidence = parseFloat(req.body.Confidence || '1.0');
   callLogger.logMessage(callSid, 'user', speech, sttConfidence);
+
+  // Track low confidence
+  if (sttConfidence < 0.6) {
+    MetricsCollector.recordLowConfidence(callSid, sttConfidence, speech);
+  }
 
   // Reset confusion counters on successful speech recognition
   session.lastUserInput = speech;
@@ -182,6 +204,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (detected && LANGUAGE_OPTIONS[detected]) {
       session.langKey = detected;
       session.languageConfirmed = true;
+      convSM.transition('ORDER_TAKING', { lang: detected });
 
       const gather = twiml.gather(gatherOpts(session));
 
@@ -252,6 +275,54 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
+  // === Check cache first ===
+  const cached = getCachedResponse(speech, session.langKey);
+  if (cached) {
+    MetricsCollector.recordCacheHit(callSid, true);
+
+    const gather = twiml.gather(gatherOpts(session));
+    await sayWithElevenLabs(gather, cached.reply, { session, callSid });
+
+    session.messages.push({ role: 'assistant', content: cached.reply });
+    callLogger.logMessage(callSid, 'assistant', cached.reply);
+
+    // Update order if cache includes order data
+    if (cached.order) {
+      session.order = { ...session.order, ...cached.order };
+    }
+
+    log({ path: 'cache_hit', latency_ms: Date.now() - T0 });
+    return res.type('text/xml').send(twiml.toString());
+  }
+
+  MetricsCollector.recordCacheHit(callSid, false);
+
+  // === Check for order modifications ===
+  const modification = OrderModificationHandler.detectModification(speech, session.order);
+  if (modification && modification.priority === 'high') {
+    const modResult = OrderModificationHandler.handleModification(modification, session, convSM);
+
+    if (modResult) {
+      const gather = twiml.gather(gatherOpts(session));
+      await sayWithElevenLabs(gather, modResult.reply, { session, callSid });
+
+      session.messages.push({ role: 'assistant', content: modResult.reply });
+      callLogger.logMessage(callSid, 'assistant', modResult.reply);
+
+      if (modResult.orderUpdate) {
+        session.order = { ...session.order, ...modResult.orderUpdate };
+      }
+
+      log({ path: 'modification_handled', field: modification.field });
+      return res.type('text/xml').send(twiml.toString());
+    }
+  }
+
+  // Transition to slot collection if we have items
+  if (session.order.items && session.order.items.length > 0 && convSM.currentState.name === 'ORDER_TAKING') {
+    convSM.transition('SLOT_COLLECTION');
+  }
+
   // === Fast router (English only) ===
   let quick = null;
   if (FAST_ROUTER_ENABLED && session.langKey === 'en') {
@@ -294,6 +365,37 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
+  // === State machine slot collection ===
+  if (convSM.currentState.name === 'SLOT_COLLECTION') {
+    const nextSlot = convSM.getNextSlotToCollect(session.order);
+
+    if (nextSlot) {
+      // Check if we should force progress (too many attempts)
+      if (convSM.shouldForceProgress(nextSlot)) {
+        // Use default and move on
+        const defaultValues = {
+          name: 'Customer',
+          phone: 'pending',
+          address: 'pending'
+        };
+
+        session.order[nextSlot] = defaultValues[nextSlot] || 'pending';
+        convSM.completeSlot(nextSlot, session.order[nextSlot]);
+
+        log({ path: 'force_progress', slot: nextSlot });
+      } else {
+        // Get appropriate question
+        const question = convSM.getQuestionForSlot(nextSlot);
+
+        // Check if this would be a repeat
+        if (!convSM.isRepeatQuestion(nextSlot, question)) {
+          convSM.startCollectingSlot(nextSlot, question);
+          MetricsCollector.recordQuestionRepeat(callSid, nextSlot, convSM.questionAskedForSlot[nextSlot]?.attemptCount || 1);
+        }
+      }
+    }
+  }
+
   // === LLM path ===
   if (!isOpenAIConfigured()) {
     const need = nextMissingSlot(session.order);
@@ -311,66 +413,81 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   }
 
   const langName = getLanguage(session.langKey).name;
+  const menuCategories = getCategories();
 
-  const result = await getCompletion({
-    langName,
-    menuCategories: getCategories(),
-    order: session.order,
-    conversationHistory: session.messages
-  });
+  // Get conversation context for slot-aware prompting
+  const conversationContext = convSM.getConversationContext();
 
+  const T_OPENAI_START = Date.now();
+
+  // === Call OpenAI with Circuit Breaker ===
+  const result = await openaiBreaker.execute(
+    // Primary: Call OpenAI
+    async () => {
+      return await getCompletion({
+        langName,
+        menuCategories,
+        order: session.order,
+        conversationHistory: session.messages,
+        conversationContext // NEW: Pass state machine context
+      });
+    },
+    // Fallback: Use fast router
+    () => {
+      console.warn('[OpenAI Circuit Open] Using fast router fallback');
+      const fallback = fastRoute(speech, session.order);
+
+      if (fallback) {
+        return {
+          completion: {
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  reply: fallback.reply,
+                  order: fallback.order
+                })
+              }
+            }]
+          },
+          dur_ms: Date.now() - T_OPENAI_START
+        };
+      }
+
+      // Ultimate fallback
+      return {
+        completion: {
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                reply: "I didn't quite catch that. Could you repeat?",
+                order: session.order
+              })
+            }
+          }]
+        },
+        dur_ms: Date.now() - T_OPENAI_START
+      };
+    }
+  );
+
+  const openaiLatency = Date.now() - T_OPENAI_START;
+  MetricsCollector.recordOpenAILatency(callSid, openaiLatency, !result.timeout && !result.error, result.timeout ? 'timeout' : (result.error ? 'error' : null));
+
+  // Handle timeout
   if (result?.timeout) {
     const gather = twiml.gather(gatherOpts(session));
     const hedge = repairLine();
     await sayWithElevenLabs(gather, hedge, { session, callSid });
-    session.messages.push({ role: 'assistant', content: hedge });
-
-    log({ path: 'llm_timeout_hedge' });
+    log({ path: 'openai_timeout' });
     return res.type('text/xml').send(twiml.toString());
   }
 
+  // Handle error
   if (result?.error) {
-    const status = result.error?.response?.status;
-    if (status === 429) {
-      const need = nextMissingSlot(session.order);
-      const fallbackReply = composeReply({
-        lead: "I'm a bit busy, but let's keep going.",
-        ask: need ? need.prompt : suggestUpsell(session.order) || 'What else can I add?'
-      });
-
-      const gather = twiml.gather(gatherOpts(session));
-      await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
-      session.messages.push({ role: 'assistant', content: fallbackReply });
-
-      log({ path: 'error_openai_429_backoff' });
-      return res.type('text/xml').send(twiml.toString());
-    }
-
-    // IMPROVED: Don't give up - fall back to manual assistance
-    session.confusionCount = (session.confusionCount || 0) + 1;
-    callLogger.incrementConfusion(callSid);
-
     const gather = twiml.gather(gatherOpts(session));
-    const need = nextMissingSlot(session.order);
-
-    let fallbackReply;
-    if (session.confusionCount === 1) {
-      fallbackReply = "I didn't quite catch that. Could you say that again for me?";
-    } else if (session.confusionCount === 2) {
-      fallbackReply = need
-        ? `Let me help you step by step. ${need.prompt}`
-        : "Let me help you. What would you like to order today?";
-    } else {
-      fallbackReply = need
-        ? need.prompt
-        : "No problem, we can figure this out together. What can I get started for you?";
-    }
-
-    await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
-    session.messages.push({ role: 'assistant', content: fallbackReply });
-    callLogger.logMessage(callSid, 'assistant', fallbackReply);
-
-    log({ path: 'error_openai_fallback', confusion_count: session.confusionCount });
+    const errorReply = "I'm having a bit of trouble. Could you repeat that?";
+    await sayWithElevenLabs(gather, errorReply, { session, callSid });
+    log({ path: 'openai_error', error: result.error.message });
     return res.type('text/xml').send(twiml.toString());
   }
 
@@ -378,134 +495,60 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   const parsed = parseResponse(completion);
 
   if (!parsed.success) {
-    session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;
-    callLogger.incrementClarification(callSid);
-
+    MetricsCollector.recordOpenAILatency(callSid, openaiLatency, false, 'parse_error');
     const gather = twiml.gather(gatherOpts(session));
-    const need = nextMissingSlot(session.order);
-
-    let fallback;
-    if (session.clarificationAttempts === 1) {
-      fallback = "Sorry, I didn't catch that clearly. Could you repeat that for me?";
-    } else if (session.clarificationAttempts === 2) {
-      fallback = need
-        ? `Let me help you. ${need.prompt}`
-        : "Let me help. What would you like to order?";
-    } else {
-      fallback = need
-        ? need.prompt
-        : "No worries! Let's start fresh. What can I get for you today?";
-    }
-
-    await sayWithElevenLabs(gather, fallback, { session, callSid });
-    session.messages.push({ role: 'assistant', content: fallback });
-    callLogger.logMessage(callSid, 'assistant', fallback);
-
-    log({ path: 'llm_parse_error', error: parsed.error, attempts: session.clarificationAttempts });
+    const fallbackReply = "Sorry, I didn't get that. What would you like?";
+    await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
+    log({ path: 'parse_error' });
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // Reset confusion counters on successful AI response
-  session.confusionCount = 0;
-  session.clarificationAttempts = 0;
+  const { reply, order } = parsed.data;
 
-  // Check if AI is repeating the same question
-  const aiReply = parsed.data.reply || '';
-  const normalizedReply = aiReply.toLowerCase().replace(/[?.,!]/g, '').trim();
+  // Update order
+  session.order = { ...session.order, ...order };
 
-  if (session.lastAIQuestion && normalizedReply.includes(session.lastAIQuestion)) {
-    session.questionRepeatCount = (session.questionRepeatCount || 0) + 1;
-
-    // If repeated 2+ times, force move forward
-    if (session.questionRepeatCount >= 2) {
-      console.log(`Question repeated ${session.questionRepeatCount} times, forcing progress`);
-
-      // Use a default value and move on
-      const need = nextMissingSlot(session.order);
-      if (need && need.key === 'name' && !session.order.name) {
-        session.order.name = 'Customer';
-      } else if (need && need.key === 'phone' && !session.order.phone) {
-        session.order.phone = 'pending';
-      } else if (need && need.key === 'deliveryAddress' && !session.order.deliveryAddress) {
-        session.order.deliveryAddress = 'pending';
-      }
-
-      session.questionRepeatCount = 0;
-      session.lastAIQuestion = null;
-    }
-  } else {
-    // New question, reset counter
-    session.questionRepeatCount = 0;
-    session.lastAIQuestion = normalizedReply.split(' ').slice(0, 5).join(' '); // Store first 5 words
+  // Update state machine based on order updates
+  if (order.name && !convSM.slotsCollected.has('name')) {
+    convSM.completeSlot('name', order.name);
+  }
+  if (order.phone && !convSM.slotsCollected.has('phone')) {
+    convSM.completeSlot('phone', order.phone);
+  }
+  if (order.method && !convSM.slotsCollected.has('method')) {
+    convSM.completeSlot('method', order.method);
+  }
+  if (order.deliveryAddress && !convSM.slotsCollected.has('address')) {
+    convSM.completeSlot('address', order.deliveryAddress);
   }
 
-  const newOrder = parsed.data.order || session.order;
-  const mergedItems = Array.isArray(newOrder.items)
-    ? newOrder.items.map(i => ({
-        name: (i.name || '').toLowerCase(),
-        size: i.size ? i.size.toString().toLowerCase() : null,
-        quantity: typeof i.quantity === 'number' ? Math.max(1, Math.min(i.quantity, 20)) : 1,
-        notes: i.notes ? i.notes.toString() : null
-      }))
-    : session.order.items;
+  // Cache successful response
+  setCachedResponse(speech, { reply, order }, session.langKey);
 
-  session.order = {
-    items: mergedItems,
-    method: typeof newOrder.method === 'string' ? newOrder.method : session.order.method,
-    name: typeof newOrder.name === 'string' ? newOrder.name : session.order.name,
-    phone: typeof newOrder.phone === 'string' ? newOrder.phone : session.order.phone,
-    deliveryAddress:
-      typeof newOrder.deliveryAddress === 'string'
-        ? newOrder.deliveryAddress
-        : session.order.deliveryAddress,
-    done: typeof newOrder.done === 'boolean' ? newOrder.done : session.order.done
-  };
-
-  let replyOut = parsed.data.reply || 'Got it. What else can I add?';
-  const need = nextMissingSlot(session.order);
-  if (!session.order.done && need) {
-    replyOut = composeReply({ lead: parsed.data.reply, ask: need.prompt });
-  }
-
-  for (const it of session.order.items) {
-    if (needsSize(it.name) && !it.size) {
-      session.order.done = false;
-      replyOut = composeReply({
-        lead: replyOut,
-        ask: `For the ${it.name}, small, medium, or large?`
-      });
-      break;
-    }
-  }
-
-  if (isFollowUpQuestion(parsed.data.reply)) {
-    session.order.done = false;
-  }
-
-  if (session.order.done && userSaidDone(speech) && !isFollowUpQuestion(parsed.data.reply)) {
-    session.order.done = true;
+  // Check if done
+  if (order.done) {
     await finalizeOrderAndHangup({
       twiml,
       session,
       callSid,
       pathLabel: 'llm_done',
       log,
-      openaiMs: dur_ms
+      openaiMs: result.dur_ms
     });
-    return res.type('text/xml').send(twiml.toString());
-  } else {
-    const ups = suggestUpsell(session.order);
-    const lead = maybeReturningGreeting(session, replyOut);
-    const reply = composeReply({ lead, ask: null, upsell: ups });
 
-    const gather = twiml.gather(gatherOpts(session));
-    await sayWithElevenLabs(gather, reply, { session, callSid });
-    session.messages.push({ role: 'assistant', content: reply });
-    callLogger.logMessage(callSid, 'assistant', reply);
-
-    log({ path: 'llm_continue', openai_ms: dur_ms });
+    MetricsCollector.recordCallEnd(callSid, 'completed', (Date.now() - T0) / 1000, session.messages.length / 2);
     return res.type('text/xml').send(twiml.toString());
   }
+
+  // Continue conversation
+  const gather = twiml.gather(gatherOpts(session));
+  await sayWithElevenLabs(gather, reply, { session, callSid });
+
+  session.messages.push({ role: 'assistant', content: reply });
+  callLogger.logMessage(callSid, 'assistant', reply);
+
+  log({ path: 'llm_continue', openai_ms: result.dur_ms });
+  res.type('text/xml').send(twiml.toString());
 });
 
 /**
