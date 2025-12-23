@@ -9,10 +9,33 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const https = require("https");
+const cors = require("cors");
 
 dotenv.config();
 
 const app = express();
+
+// CORS Configuration - Allow all origins for development
+app.use(cors({
+  origin: function(origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl)
+    if (!origin) return callback(null, true);
+
+    // Allow all Lovable domains and localhost
+    if (origin.includes('lovableproject.com') ||
+        origin.includes('localhost') ||
+        origin.includes('127.0.0.1')) {
+      return callback(null, true);
+    }
+
+    // Allow all other origins (you can restrict this later)
+    return callback(null, true);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+}));
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
