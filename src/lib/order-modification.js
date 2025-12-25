@@ -183,6 +183,28 @@ class OrderModificationHandler {
       return null; // LLM will process normally
     }
 
+    // Handle "no" responses gracefully - check context
+    if (action === 'deny' || /\b(no|nope|no\s+thanks|not\s+right\s+now)\b/i.test(modification.rawInput || '')) {
+      const { gracefulDeny } = require('./hospitality');
+
+      // Check what was being discussed
+      const lastTopic = session.conversationContext?.lastInformationalTopic;
+
+      if (lastTopic === 'upsell' || /\b(drink|side|dessert|add)\b/i.test(session.lastAIQuestion || '')) {
+        // Customer declined upsell - gracefully move on
+        return {
+          reply: "No problem! Should I read back your order, or is there anything else you'd like?",
+          orderUpdate: {}
+        };
+      }
+
+      // General "no" - offer help
+      return {
+        reply: "Got it. Anything else I can help with, or are you ready to place your order?",
+        orderUpdate: {}
+      };
+    }
+
     // Clarification needed
     if (action === 'clarify') {
       return {

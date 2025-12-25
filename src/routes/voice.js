@@ -327,11 +327,48 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   if (cached) {
     MetricsCollector.recordCacheHit(callSid, true);
 
-    const gather = twiml.gather(gatherOpts(session));
-    await sayWithElevenLabs(gather, cached.reply, { session, callSid });
+    // Detect if this was an informational response (policy question)
+    const isInformational = /\b(hours?|open|close|located|address|deliver|zone|area|wine|byob|policy|policies)\b/i.test(cached.reply);
 
-    session.messages.push({ role: 'assistant', content: cached.reply });
-    callLogger.logMessage(callSid, 'assistant', cached.reply);
+    let finalReply = cached.reply;
+    if (isInformational && !cached.reply.includes('?')) {
+      // Initialize conversationContext if not present
+      session.conversationContext = session.conversationContext || {
+        topicsDiscussed: [],
+        customerPreferences: [],
+        lastInformationalTopic: null,
+        needsFollowUp: false,
+        emotionalSignals: [],
+        communicationStyle: 'neutral'
+      };
+
+      // Mark that we need follow-up on next turn
+      session.conversationContext.needsFollowUp = true;
+      session.conversationContext.lastInformationalTopic =
+        cached.reply.includes('hours') || cached.reply.includes('open') ? 'hours' :
+        cached.reply.includes('address') || cached.reply.includes('located') ? 'location' :
+        cached.reply.includes('deliver') || cached.reply.includes('zone') ? 'delivery_zone' :
+        cached.reply.includes('wine') || cached.reply.includes('byob') ? 'wine_policy' : 'policy';
+
+      // Track topic discussed
+      if (!session.conversationContext.topicsDiscussed.includes(session.conversationContext.lastInformationalTopic)) {
+        session.conversationContext.topicsDiscussed.push(session.conversationContext.lastInformationalTopic);
+      }
+
+      // Add natural transition - "closing the loop"
+      const followUps = [
+        "Does that work for you?",
+        "Make sense?",
+        "Any other questions before we get your order started?"
+      ];
+      finalReply += " " + followUps[Math.floor(Math.random() * followUps.length)];
+    }
+
+    const gather = twiml.gather(gatherOpts(session));
+    await sayWithElevenLabs(gather, finalReply, { session, callSid });
+
+    session.messages.push({ role: 'assistant', content: finalReply });
+    callLogger.logMessage(callSid, 'assistant', finalReply);
 
     // Update order if cache includes order data
     if (cached.order) {
@@ -570,10 +607,38 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Continue conversation
   const gather = twiml.gather(gatherOpts(session));
-  await sayWithElevenLabs(gather, reply, { session, callSid });
 
-  session.messages.push({ role: 'assistant', content: reply });
-  callLogger.logMessage(callSid, 'assistant', reply);
+  // Check if we just provided informational content and should close the loop
+  const wasInformational = /\b(hours?|open|close|located|address|deliver|zone|area|wine|byob|policy|policies|special|recommend|suggest)\b/i.test(reply);
+  let finalReply = reply;
+
+  // Initialize conversationContext if not present
+  session.conversationContext = session.conversationContext || {
+    topicsDiscussed: [],
+    customerPreferences: [],
+    lastInformationalTopic: null,
+    needsFollowUp: false,
+    emotionalSignals: [],
+    communicationStyle: 'neutral'
+  };
+
+  if (wasInformational && !reply.includes('?')) {
+    // Add confirming question if we explained something but didn't ask a question
+    const followUps = [
+      "Does that make sense?",
+      "Does that help?",
+      "Sound good?"
+    ];
+    finalReply += " " + followUps[Math.floor(Math.random() * followUps.length)];
+
+    // Track this for context
+    session.conversationContext.needsFollowUp = false; // We just asked
+  }
+
+  await sayWithElevenLabs(gather, finalReply, { session, callSid });
+
+  session.messages.push({ role: 'assistant', content: finalReply });
+  callLogger.logMessage(callSid, 'assistant', finalReply);
 
   log({ path: 'llm_continue', openai_ms: result.dur_ms });
   return res.type('text/xml').send(twiml.toString());

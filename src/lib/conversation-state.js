@@ -56,6 +56,28 @@ const STATES = {
     allowedNext: [],
     requiredSlots: [],
     systemBehavior: 'transfer_to_human'
+  },
+  // NEW: Detour states for conversational interruptions
+  POLICY_QUESTION: {
+    name: 'POLICY_QUESTION',
+    allowedNext: ['ORDER_TAKING', 'SLOT_COLLECTION', 'ORDER_CONFIRMATION'],
+    requiredSlots: [],
+    systemBehavior: 'answer_policy_question',
+    isDetour: true
+  },
+  CLARIFICATION: {
+    name: 'CLARIFICATION',
+    allowedNext: ['ORDER_TAKING', 'SLOT_COLLECTION', 'ORDER_CONFIRMATION'],
+    requiredSlots: [],
+    systemBehavior: 'clarify_previous_response',
+    isDetour: true
+  },
+  SMALL_TALK: {
+    name: 'SMALL_TALK',
+    allowedNext: ['ORDER_TAKING', 'SLOT_COLLECTION', 'ORDER_CONFIRMATION'],
+    requiredSlots: [],
+    systemBehavior: 'handle_small_talk',
+    isDetour: true
   }
 };
 
@@ -92,6 +114,10 @@ class ConversationStateMachine {
     this.slotsCollected = new Set();
     this.questionAskedForSlot = {}; // Track exact question and attempt count per slot
     this.createdAt = Date.now();
+
+    // NEW: Support conversational detours
+    this.stateStack = [];  // Stack to return to previous state after detour
+    this.detourStates = ['POLICY_QUESTION', 'CLARIFICATION', 'SMALL_TALK'];
   }
 
   /**
@@ -103,6 +129,28 @@ class ConversationStateMachine {
     if (!newState) {
       console.error(`[StateMachine] Invalid state: ${newStateName}`);
       return false;
+    }
+
+    // NEW: Handle detours - allow interruptions without losing place
+    if (this.detourStates.includes(newStateName)) {
+      // Push current state to stack so we can return
+      this.stateStack.push({
+        state: this.currentState.name,
+        slot: this.currentSlotBeingCollected,
+        context: { ...context }
+      });
+
+      console.log(`[ConversationStateMachine] ${this.callSid}: Entering detour state: ${newStateName}, will return to: ${this.currentState.name}`);
+    }
+
+    // NEW: Return from detour
+    if (newStateName === 'RETURN_FROM_DETOUR' && this.stateStack.length > 0) {
+      const previousState = this.stateStack.pop();
+      this.currentState = STATES[previousState.state];
+      this.currentSlotBeingCollected = previousState.slot;
+
+      console.log(`[ConversationStateMachine] ${this.callSid}: Returned from detour to: ${previousState.state}`);
+      return true;
     }
 
     // Validate transition is allowed
@@ -125,7 +173,8 @@ class ConversationStateMachine {
       callSid: this.callSid,
       from: this.stateHistory[this.stateHistory.length - 1].from,
       to: newStateName,
-      context
+      context,
+      isDetour: this.detourStates.includes(newStateName)
     }));
 
     return true;

@@ -23,6 +23,17 @@ function newSession() {
     langKey: DEFAULT_LANG_KEY,
     languageConfirmed: false,
     greetedReturning: false,
+
+    // Conversational context memory for human-like interactions
+    conversationContext: {
+      topicsDiscussed: [],           // ['hours', 'delivery_zone', 'specials']
+      customerPreferences: [],        // ['vegetarian', 'no_onions', 'extra_spicy']
+      lastInformationalTopic: null,   // Track if we just answered a policy question
+      needsFollowUp: false,           // Flag to ask "Does that help?" on next turn
+      emotionalSignals: [],           // ['frustrated', 'satisfied', 'confused']
+      communicationStyle: 'neutral'   // 'brief', 'chatty', 'formal'
+    },
+
     confusionCount: 0,
     lastUserInput: null,
     clarificationAttempts: 0,

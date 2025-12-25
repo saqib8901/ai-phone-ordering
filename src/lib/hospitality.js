@@ -159,6 +159,100 @@ function isFollowUpQuestion(reply = '') {
   );
 }
 
+/**
+ * Generate graceful denial with alternative
+ * @param {string} denyReason - What we're saying no to
+ * @param {Object} order - Current order
+ * @returns {string} Natural denial with alternative offer
+ */
+function gracefulDeny(denyReason, order = {}) {
+  const alternatives = {
+    'outside_delivery_zone': [
+      "We can't deliver that far, but pickup is ready in 20 minutes. Work for you?",
+      "That's outside our delivery zone, but you could pick up—usually ready in 20. Interested?"
+    ],
+    'item_unavailable': [
+      "We're out of that today. Want me to suggest something similar?",
+      "Don't have that right now, but I can recommend our most popular alternative. Interested?"
+    ],
+    'no_wine': [
+      "We don't allow outside wine, but I can send you our wine list. Want that texted to you?",
+      "Outside wine isn't permitted, but we have a great wine selection. Want to add a bottle?"
+    ],
+    'size_unavailable': [
+      "We don't have that size, but we have [other sizes]. Which works better?",
+      "That size isn't available. How about [alternative]?"
+    ]
+  };
+
+  return pick(alternatives[denyReason] || ["Sorry about that. Anything else I can help with?"]);
+}
+
+/**
+ * Get natural transition phrase based on context
+ * @param {string} fromContext - Where we're transitioning from
+ * @param {string} toContext - Where we're transitioning to
+ * @returns {string} Natural transition phrase
+ */
+function getNaturalTransition(fromContext, toContext) {
+  const transitions = {
+    'policy_to_order': [
+      "Great! So what can I get started for you?",
+      "Perfect! What sounds good today?",
+      "Awesome! What would you like to order?"
+    ],
+    'item_to_details': [
+      "Awesome choice. Pickup or delivery?",
+      "Great choice! Should we do pickup or delivery?",
+      "Perfect! Is this for pickup or delivery?"
+    ],
+    'confusion_to_clarity': [
+      "No worries—let me explain that differently.",
+      "Let me rephrase that for you.",
+      "Sorry about the confusion—here's what I meant."
+    ],
+    'details_to_confirmation': [
+      "Perfect! Let me read that back to you.",
+      "Got it! Here's what I have so far.",
+      "Great! Just to confirm..."
+    ],
+    'after_informational': [
+      "Does that work for you?",
+      "Make sense?",
+      "Any other questions before we get your order started?"
+    ],
+    'after_suggestion': [
+      "Sound good?",
+      "Want to add that?",
+      "How does that sound?"
+    ]
+  };
+
+  const key = `${fromContext}_to_${toContext}`;
+  return pick(transitions[key] || transitions.policy_to_order);
+}
+
+/**
+ * Get closing phrase based on HOSPITALITY_STYLE
+ * @param {boolean} orderComplete - Whether order is complete
+ * @returns {string} Closing phrase
+ */
+function getClosingPhrase(orderComplete = false) {
+  if (orderComplete) {
+    return pick([
+      "This is going to be delicious. You'll love it!",
+      "Perfect! You're all set. Can't wait for you to try it!",
+      "Awesome! This is going to be great."
+    ]);
+  } else {
+    return pick([
+      "Anything else sound good, or are you all set?",
+      "Would you like to add anything else?",
+      "What else can I get for you?"
+    ]);
+  }
+}
+
 module.exports = {
   H,
   BUSINESS,
@@ -171,5 +265,8 @@ module.exports = {
   getEtaText,
   suggestUpsell,
   userSaidDone,
-  isFollowUpQuestion
+  isFollowUpQuestion,
+  gracefulDeny,
+  getNaturalTransition,
+  getClosingPhrase
 };
