@@ -108,13 +108,39 @@ app.use('/api/auth', authRoutes);
 app.use('/api/tenants', tenantsRoutes);
 app.use('/api/setup', setupRoutes);
 
+// ===== CRITICAL: Global Error Handler =====
+// This MUST be after all routes to catch any unhandled errors
+app.use((err, req, res, _next) => {
+  // Log full error for debugging
+  console.error('[Global Error Handler]', {
+    message: err.message,
+    stack: err.stack,
+    path: req.path,
+    method: req.method,
+    timestamp: new Date().toISOString()
+  });
+
+  // Don't expose internal error details in production
+  const isDev = process.env.NODE_ENV !== 'production';
+  const statusCode = err.status || err.statusCode || 500;
+
+  res.status(statusCode).json({
+    error: isDev ? err.message : 'Internal Server Error',
+    ...(isDev && { stack: err.stack, details: err })
+  });
+});
+
 // Periodic retry of failed Square orders (every 5 minutes)
-setInterval(async () => {
-  const { getFailedOrdersForRetry } = require('./src/lib/database');
-  const failedOrders = getFailedOrdersForRetry();
-  if (failedOrders.length > 0) {
-    console.log(`Retrying ${failedOrders.length} failed orders...`);
-    await squareService.retryFailedOrders(failedOrders);
+const retryInterval = setInterval(async () => {
+  try {
+    const { getFailedOrdersForRetry } = require('./src/lib/database');
+    const failedOrders = getFailedOrdersForRetry();
+    if (failedOrders.length > 0) {
+      console.log(`Retrying ${failedOrders.length} failed orders...`);
+      await squareService.retryFailedOrders(failedOrders);
+    }
+  } catch (err) {
+    console.error('[Retry Interval Error]', err);
   }
 }, 5 * 60 * 1000);
 
@@ -141,10 +167,40 @@ const server = app.listen(PORT, () => {
 // Initialize WebSocket server
 wsService.initialize(server);
 
-// Graceful shutdown
+// Graceful shutdown - properly stop all services
 process.on('SIGTERM', () => {
-  console.log('SIGTERM received, closing database...');
-  const { close } = require('./src/lib/database');
-  close();
-  process.exit(0);
+  console.log('SIGTERM signal received: closing server gracefully');
+
+  // Stop accepting new connections
+  server.close(() => {
+    console.log('HTTP server closed');
+
+    // Clear retry interval
+    clearInterval(retryInterval);
+    console.log('Retry interval cleared');
+
+    // Close database connections
+    const { close } = require('./src/lib/database');
+    close();
+    console.log('Database closed');
+
+    process.exit(0);
+  });
+
+  // Force shutdown after 30 seconds if graceful shutdown hangs
+  setTimeout(() => {
+    console.error('Forced shutdown after timeout');
+    process.exit(1);
+  }, 30000);
+});
+
+// Handle uncaught errors to prevent crashes
+process.on('uncaughtException', (err) => {
+  console.error('[Uncaught Exception]', err);
+  // Don't exit - log and continue (unless it's critical)
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[Unhandled Rejection] at:', promise, 'reason:', reason);
+  // Don't exit - log and continue
 });
