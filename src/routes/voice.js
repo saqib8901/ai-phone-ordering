@@ -105,7 +105,19 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   stateMachine.initialize(callSid, false);
 
   const twiml = new twilio.twiml.VoiceResponse();
-  const gather = twiml.gather(gatherOpts(session));
+
+  // IMPORTANT: For initial greeting, use English but allow multi-language recognition
+  // This allows users to respond in English, Spanish, or Chinese
+  const gather = twiml.gather({
+    input: 'speech',
+    action: '/twilio/assistant',
+    method: 'POST',
+    timeout: 5,
+    language: 'en-US',  // Primary language
+    speechTimeout: 'auto',
+    bargeIn: true,
+    hints: 'English, Spanish, Chinese, español, 中文, inglés'  // Help recognize language names
+  });
 
   const greeting = `${pick(
     H.openers
@@ -154,15 +166,39 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const gather = twiml.gather(gatherOpts(session));
 
     let reply;
+    const lang = session.langKey || 'en';
+
     if (session.clarificationAttempts === 1) {
-      reply = "I didn't hear anything. Are you still there?";
+      if (lang === 'es') {
+        reply = "No escuché nada. ¿Sigues ahí?";
+      } else if (lang === 'zh') {
+        reply = "我没听到。你还在吗？";
+      } else {
+        reply = "I didn't hear anything. Are you still there?";
+      }
     } else if (session.clarificationAttempts === 2) {
-      reply = "Still can't hear you. Could you speak a bit louder?";
+      if (lang === 'es') {
+        reply = "Todavía no puedo escucharte. ¿Puedes hablar un poco más alto?";
+      } else if (lang === 'zh') {
+        reply = "我还是听不到。你能说大声一点吗？";
+      } else {
+        reply = "Still can't hear you. Could you speak a bit louder?";
+      }
     } else {
       const need = nextMissingSlot(session.order);
-      reply = need
-        ? `Let me ask you this: ${need.prompt}`
-        : "Let's try this - what would you like to order?";
+      if (lang === 'es') {
+        reply = need
+          ? `Déjame preguntarte esto: ${need.prompt}`
+          : "Intentemos esto - ¿qué te gustaría pedir?";
+      } else if (lang === 'zh') {
+        reply = need
+          ? `让我问你这个：${need.prompt}`
+          : "让我们试试这个 - 你想点什么？";
+      } else {
+        reply = need
+          ? `Let me ask you this: ${need.prompt}`
+          : "Let's try this - what would you like to order?";
+      }
     }
 
     await sayWithElevenLabs(gather, reply, { session, callSid });
@@ -224,7 +260,18 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       log({ path: 'set_language', lang: detected });
       return res.type('text/xml').send(twiml.toString());
     } else {
-      const gather = twiml.gather(gatherOpts(session));
+      // User didn't select a valid language - ask again with multi-language support
+      const gather = twiml.gather({
+        input: 'speech',
+        action: '/twilio/assistant',
+        method: 'POST',
+        timeout: 5,
+        language: 'en-US',
+        speechTimeout: 'auto',
+        bargeIn: true,
+        hints: 'English, Spanish, Chinese, español, 中文, inglés'
+      });
+
       const reply = "Sorry, I didn't catch that. You can say English, Spanish, or Chinese.";
       await sayWithElevenLabs(gather, reply, { session, callSid });
       session.messages.push({ role: 'assistant', content: reply });
