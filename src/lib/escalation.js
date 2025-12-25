@@ -9,9 +9,9 @@ const { stateMachine, STATES } = require('./call-state-machine');
 
 // Escalation thresholds (configurable via env vars)
 const ESCALATION_CONFIG = {
-  MAX_CONFUSION_COUNT: parseInt(process.env.MAX_CONFUSION_COUNT || '3', 10),
-  MAX_CLARIFICATION_COUNT: parseInt(process.env.MAX_CLARIFICATION_COUNT || '4', 10),
-  MIN_CONFIDENCE_THRESHOLD: parseFloat(process.env.MIN_CONFIDENCE_THRESHOLD || '0.4'),
+  MAX_CONFUSION_COUNT: parseInt(process.env.MAX_CONFUSION_COUNT || '8', 10), // Increased from 3 to 8
+  MAX_CLARIFICATION_COUNT: parseInt(process.env.MAX_CLARIFICATION_COUNT || '10', 10), // Increased from 4 to 10
+  MIN_CONFIDENCE_THRESHOLD: parseFloat(process.env.MIN_CONFIDENCE_THRESHOLD || '0.2'), // Lowered from 0.4 to 0.2
   ESCALATION_PHONE: process.env.ESCALATION_PHONE || null, // Human agent phone number
   ENABLE_AUTO_ESCALATION: process.env.ENABLE_AUTO_ESCALATION !== 'false'
 };
@@ -52,14 +52,19 @@ function shouldEscalate(callSid, session) {
     };
   }
 
-  // Reason 4: Customer explicitly requests human
+  // Reason 4: Customer explicitly requests human (only check in English to avoid false positives)
   const lastInput = session.lastUserInput?.toLowerCase() || '';
-  const humanKeywords = ['human', 'person', 'representative', 'agent', 'manager', 'speak to someone'];
-  if (humanKeywords.some(keyword => lastInput.includes(keyword))) {
-    return {
-      shouldEscalate: true,
-      reason: 'Customer requested human agent'
-    };
+  const langKey = session.langKey || 'en';
+
+  // Only check for human keywords if language is English
+  if (langKey === 'en') {
+    const humanKeywords = ['human', 'person', 'representative', 'agent', 'manager', 'speak to someone'];
+    if (humanKeywords.some(keyword => lastInput.includes(keyword))) {
+      return {
+        shouldEscalate: true,
+        reason: 'Customer requested human agent'
+      };
+    }
   }
 
   return { shouldEscalate: false, reason: null };
@@ -79,11 +84,22 @@ async function escalateCall(twiml, reason, { session, callSid }) {
   callLogger.endCall(callSid, 'escalated', session.order, true, reason);
   stateMachine.transition(callSid, STATES.ESCALATED, reason);
 
+  const lang = session.langKey || 'en';
+  let escalationMessage;
+
   if (ESCALATION_CONFIG.ESCALATION_PHONE) {
-    // Transfer to human agent
+    // Transfer to human agent - multilingual message
+    if (lang === 'es') {
+      escalationMessage = "Déjame conectarte con uno de nuestros miembros del equipo que puede ayudarte mejor.";
+    } else if (lang === 'zh') {
+      escalationMessage = "让我帮你联系一位团队成员，他们可以更好地帮助你。";
+    } else {
+      escalationMessage = "Let me connect you with one of our team members who can better assist you.";
+    }
+
     twiml.say({
       voice: 'Polly.Matthew-Neural'
-    }, "Let me connect you with one of our team members who can better assist you.");
+    }, escalationMessage);
 
     twiml.dial({
       callerId: process.env.TWILIO_PHONE_NUMBER
@@ -91,10 +107,18 @@ async function escalateCall(twiml, reason, { session, callSid }) {
 
     console.log(`[Escalation] Transferring to ${ESCALATION_CONFIG.ESCALATION_PHONE}`);
   } else {
-    // No escalation phone configured, apologize and end call
+    // No escalation phone configured, apologize and end call - multilingual
+    if (lang === 'es') {
+      escalationMessage = "Disculpa la dificultad. Por favor llama más tarde o visítanos en persona. Gracias.";
+    } else if (lang === 'zh') {
+      escalationMessage = "抱歉给您带来不便。请稍后再打电话或亲自来访。谢谢。";
+    } else {
+      escalationMessage = "I apologize for the difficulty. Please call back later or visit us in person. Thank you.";
+    }
+
     twiml.say({
       voice: 'Polly.Matthew-Neural'
-    }, "I apologize for the difficulty. Please call back later or visit us in person. Thank you.");
+    }, escalationMessage);
 
     twiml.hangup();
     console.log(`[Escalation] No escalation phone configured, ending call`);
