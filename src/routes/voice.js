@@ -412,37 +412,6 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === State machine slot collection ===
-  if (convSM.currentState.name === 'SLOT_COLLECTION') {
-    const nextSlot = convSM.getNextSlotToCollect(session.order);
-
-    if (nextSlot) {
-      // Check if we should force progress (too many attempts)
-      if (convSM.shouldForceProgress(nextSlot)) {
-        // Use default and move on
-        const defaultValues = {
-          name: 'Customer',
-          phone: 'pending',
-          address: 'pending'
-        };
-
-        session.order[nextSlot] = defaultValues[nextSlot] || 'pending';
-        convSM.completeSlot(nextSlot, session.order[nextSlot]);
-
-        log({ path: 'force_progress', slot: nextSlot });
-      } else {
-        // Get appropriate question
-        const question = convSM.getQuestionForSlot(nextSlot);
-
-        // Check if this would be a repeat
-        if (!convSM.isRepeatQuestion(nextSlot, question)) {
-          convSM.startCollectingSlot(nextSlot, question);
-          MetricsCollector.recordQuestionRepeat(callSid, nextSlot, convSM.questionAskedForSlot[nextSlot]?.attemptCount || 1);
-        }
-      }
-    }
-  }
-
   // === LLM path ===
   if (!isOpenAIConfigured()) {
     const need = nextMissingSlot(session.order);
@@ -595,7 +564,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   callLogger.logMessage(callSid, 'assistant', reply);
 
   log({ path: 'llm_continue', openai_ms: result.dur_ms });
-  res.type('text/xml').send(twiml.toString());
+  return res.type('text/xml').send(twiml.toString());
 });
 
 /**
