@@ -15,7 +15,7 @@ const { rememberCustomer, maybeReturningGreeting } = require('../lib/customers')
 const { getCategories, needsSize } = require('../lib/menu');
 const callLogger = require('../services/call-logger');
 const { stateMachine, STATES } = require('../lib/call-state-machine');
-const { shouldEscalate, escalateCall, detectManualEscalation } = require('../lib/escalation');
+const { escalateCall, detectManualEscalation } = require('../lib/escalation');
 
 // NEW: Import enhanced backend systems
 const { ConversationStateMachine } = require('../lib/conversation-state');
@@ -220,18 +220,18 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Reset confusion counters on successful speech recognition
   session.lastUserInput = speech;
 
-  // Check for manual escalation request
+  // Check for manual escalation request (ONLY manual, no auto-escalation)
   if (detectManualEscalation(speech)) {
     await escalateCall(twiml, 'Customer requested human agent', { session, callSid });
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // Check if call should be escalated based on metrics
-  const escalationCheck = shouldEscalate(callSid, session);
-  if (escalationCheck.shouldEscalate) {
-    await escalateCall(twiml, escalationCheck.reason, { session, callSid });
-    return res.type('text/xml').send(twiml.toString());
-  }
+  // DISABLED: Auto-escalation removed - system will keep trying instead
+  // Users want the system to keep asking, not give up
+  // if (shouldEscalate(callSid, session).shouldEscalate) {
+  //   await escalateCall(twiml, reason, { session, callSid });
+  //   return res.type('text/xml').send(twiml.toString());
+  // }
 
   // === Initial language selection ===
   if (!session.languageConfirmed) {
@@ -387,19 +387,31 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   if (quick) {
     session.order = quick.order;
-    const pending = nextMissingSlot(session.order);
     const callerIsDone = userSaidDone(speech);
+
+    if (!session.order.method || !session.order.items || session.order.items.length === 0) {
+      // Still collecting basic info - use fast router's reply as-is
+      const gather = twiml.gather(gatherOpts(session));
+      const lead = maybeReturningGreeting(session, quick.reply);
+      await sayWithElevenLabs(gather, lead, { session, callSid });
+      session.messages.push({ role: 'assistant', content: lead });
+
+      log({ path: 'fast_initial' });
+      return res.type('text/xml').send(twiml.toString());
+    }
+
+    const pending = nextMissingSlot(session.order);
 
     if (!pending && session.order.items.length > 0 && callerIsDone) {
       session.order.done = true;
       await finalizeOrderAndHangup({ twiml, session, callSid, pathLabel: 'fast', log });
       return res.type('text/xml').send(twiml.toString());
     } else {
+      // Build reply - DON'T double-ask questions
       const ups = !pending ? suggestUpsell(session.order) : null;
-      const lead = maybeReturningGreeting(session, quick.reply);
       const reply = composeReply({
-        lead,
-        ask: pending?.prompt || null,
+        lead: pick(H.acks),  // Simple acknowledgment only
+        ask: pending?.prompt || null,  // Ask ONLY for next missing slot
         upsell: ups
       });
 
