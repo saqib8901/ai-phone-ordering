@@ -25,11 +25,13 @@ function isConfigured() {
  * @param {string} langName - Language name (e.g., "English")
  * @param {Object} menuCategories - Menu categories object
  * @param {Object} conversationContext - Current conversation state from state machine
+ * @param {Object} session - Full session object (optional, for contextual examples)
  * @returns {string}
  */
-function getSystemPrompt(langName, menuCategories, conversationContext = {}) {
+function getSystemPrompt(langName, menuCategories, conversationContext = {}, session = null) {
   const H = require('../lib/hospitality').H;
   const STYLE = process.env.HOSPITALITY_STYLE || 'cheerful';
+  const fewShotService = require('./few-shot-learning');
 
   let basePrompt = `You are ${STYLE === 'cheerful' ? 'a warm and friendly' : STYLE === 'upscale' ? 'a professional and polished' : 'a calm and helpful'} restaurant team member taking phone orders.
 
@@ -188,6 +190,17 @@ Use this context to make the conversation flow naturally. Reference past topics 
 `;
   }
 
+  // Add few-shot learning examples (teaches AI to sound human-like)
+  if (fewShotService.isEnabled()) {
+    const examplesPrompt = session
+      ? fewShotService.getContextualExamples(session)
+      : fewShotService.getExamplesPrompt();
+
+    if (examplesPrompt) {
+      basePrompt += examplesPrompt;
+    }
+  }
+
   return basePrompt;
 }
 
@@ -199,9 +212,10 @@ Use this context to make the conversation flow naturally. Reference past topics 
  * @param {Object} params.order - Current order state
  * @param {Array} params.conversationHistory - Full conversation history
  * @param {Object} params.conversationContext - State machine context for slot-aware prompting
+ * @param {Object} params.session - Full session object (for few-shot learning)
  * @returns {Promise<{completion?: Object, dur_ms?: number, timeout?: boolean, error?: Error}>}
  */
-async function getCompletion({ langName, menuCategories, order, conversationHistory, conversationContext = {} }) {
+async function getCompletion({ langName, menuCategories, order, conversationHistory, conversationContext = {}, session = null }) {
   if (!openai) {
     return { error: new Error('OpenAI not configured') };
   }
@@ -211,7 +225,7 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
 
     // Build messages array with conversation history
     const messages = [
-      { role: 'system', content: getSystemPrompt(langName, menuCategories, conversationContext) },
+      { role: 'system', content: getSystemPrompt(langName, menuCategories, conversationContext, session) },
       { role: 'system', content: `Current order state: ${JSON.stringify(order)}` }
     ];
 

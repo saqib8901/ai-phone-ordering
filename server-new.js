@@ -108,6 +108,10 @@ app.use('/api/auth', authRoutes);
 app.use('/api/tenants', tenantsRoutes);
 app.use('/api/setup', setupRoutes);
 
+// Training API routes (for few-shot learning)
+const trainingRoutes = require('./src/routes/training');
+app.use('/api/training', trainingRoutes);
+
 // ===== CRITICAL: Global Error Handler =====
 // This MUST be after all routes to catch any unhandled errors
 app.use((err, req, res, _next) => {
@@ -150,6 +154,8 @@ const wsService = require('./src/services/websocket');
 // Startup
 const PORT = process.env.PORT || 3000;
 
+const fewShotService = require('./src/services/few-shot-learning');
+
 console.log('=== AI Phone Ordering System ===');
 console.log('OpenAI configured:', openaiService.isConfigured());
 console.log('Square configured:', squareService.isConfigured());
@@ -158,6 +164,7 @@ console.log('Hospitality style:', process.env.HOSPITALITY_STYLE || 'cheerful');
 console.log('Twilio validation:', process.env.TWILIO_VALIDATE === 'true' ? 'ENABLED' : 'DISABLED');
 console.log('Fast router enabled:', process.env.FAST_ROUTER_ENABLED === 'true');
 console.log('OpenAI timeout (ms):', process.env.OPENAI_TIMEOUT_MS || '2500');
+console.log('Few-shot learning:', fewShotService.isEnabled() ? `ENABLED (${fewShotService.examples.high_quality_examples.length} examples)` : 'DISABLED');
 console.log('================================');
 
 const server = app.listen(PORT, () => {

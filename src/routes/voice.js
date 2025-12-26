@@ -494,7 +494,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         menuCategories,
         order: session.order,
         conversationHistory: session.messages,
-        conversationContext // NEW: Pass state machine context
+        conversationContext, // Pass state machine context
+        session // Pass full session for few-shot learning
       });
     },
     // Fallback: Use fast router
