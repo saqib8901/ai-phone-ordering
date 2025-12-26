@@ -8,7 +8,7 @@ const { gatherOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
-const { getCompletion, parseResponse, isConfigured: isOpenAIConfigured } = require('../services/openai');
+const { getCompletion, parseResponse, parseFlexibleResponse, isConfigured: isOpenAIConfigured } = require('../services/openai');
 const { createOrder, formatMoney } = require('../services/square');
 const { computeOrderTotalCents } = require('../lib/pricing');
 const { rememberCustomer, maybeReturningGreeting } = require('../lib/customers');
@@ -240,18 +240,47 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (detected && LANGUAGE_OPTIONS[detected]) {
       session.langKey = detected;
       session.languageConfirmed = true;
-      convSM.transition('ORDER_TAKING', { lang: detected });
+
+      // NEW: Start in FREE_CONVERSATION for hybrid AI, or ORDER_TAKING for restaurant-only mode
+      const PHONE_LINE_TYPE = process.env.PHONE_LINE_TYPE || 'restaurant';
+      const AI_ROLE = process.env.AI_ROLE || 'hybrid';
+      const isHybridMode = AI_ROLE === 'hybrid' && process.env.ENABLE_GENERAL_CONVERSATION !== 'false';
+
+      if (isHybridMode) {
+        convSM.transition('FREE_CONVERSATION', { lang: detected });
+      } else {
+        convSM.transition('ORDER_TAKING', { lang: detected });
+      }
 
       const gather = twiml.gather(gatherOpts(session));
 
+      // Contextual greeting based on phone line type and mode
       let reply;
       if (detected === 'es') {
-        reply = 'Perfecto, te ayudaré en español. ¿Qué te gustaría pedir hoy?';
+        if (isHybridMode && PHONE_LINE_TYPE === 'general') {
+          reply = 'Perfecto, te ayudaré en español. Puedo responder preguntas o ayudarte a ordenar. ¿En qué te puedo ayudar?';
+        } else {
+          reply = 'Perfecto, te ayudaré en español. ¿Qué te gustaría pedir hoy?';
+        }
       } else if (detected === 'zh') {
-        reply = '太好了，我可以用中文帮你点餐。请问今天想点什么？';
+        if (isHybridMode && PHONE_LINE_TYPE === 'general') {
+          reply = '太好了，我可以用中文帮你。我可以回答问题或帮你点餐。请问需要什么帮助？';
+        } else {
+          reply = '太好了，我可以用中文帮你点餐。请问今天想点什么？';
+        }
       } else {
         const langName = getLanguage(detected).name;
-        reply = `Perfect, I'll help you in ${langName}. What can I get started for you?`;
+        if (isHybridMode) {
+          if (PHONE_LINE_TYPE === 'general') {
+            reply = `Perfect, I'll help you in ${langName}. I can answer questions or help with orders. What can I help you with?`;
+          } else if (PHONE_LINE_TYPE === 'restaurant') {
+            reply = `Perfect, I'll help you in ${langName}. I can answer questions and take your order. What sounds good today?`;
+          } else {
+            reply = `Perfect, I'll help you in ${langName}. I can chat about anything or help with an order. What's up?`;
+          }
+        } else {
+          reply = `Perfect, I'll help you in ${langName}. What can I get started for you?`;
+        }
       }
 
       await sayWithElevenLabs(gather, reply, { rate: '92%', session, callSid });
@@ -483,6 +512,18 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Get conversation context for slot-aware prompting
   const conversationContext = convSM.getConversationContext();
 
+  // NEW: Detect order intent for hybrid AI mode
+  if (convSM.currentState.name === 'FREE_CONVERSATION') {
+    const intentDetection = convSM.detectOrderIntent(speech, session.order);
+
+    if (intentDetection.intent === 'order' && intentDetection.confidence === 'high') {
+      // User clearly wants to order - transition to order mode
+      convSM.transition('ORDER_TAKING', { trigger: 'order_intent_detected', confidence: intentDetection.confidence });
+      convSM.setConversationMode('order');
+      log({ path: 'intent_detected', intent: 'order', confidence: intentDetection.confidence });
+    }
+  }
+
   const T_OPENAI_START = Date.now();
 
   // === Call OpenAI with Circuit Breaker ===
@@ -558,7 +599,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   }
 
   const { completion, dur_ms } = result;
-  const parsed = parseResponse(completion);
+
+  // NEW: Use flexible response parsing for hybrid AI
+  const parsed = parseFlexibleResponse(completion);
 
   if (!parsed.success) {
     MetricsCollector.recordOpenAILatency(callSid, openaiLatency, false, 'parse_error');
@@ -569,30 +612,54 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  const { reply, order } = parsed.data;
+  const { reply, mode, order, topicCategory } = parsed.data;
 
-  // Update order
-  session.order = { ...session.order, ...order };
+  // NEW: Handle different conversation modes
+  if (mode === 'general') {
+    // General conversation - no order update needed
+    log({ path: 'general_conversation', topicCategory });
 
-  // Update state machine based on order updates
-  if (order.name && !convSM.slotsCollected.has('name')) {
-    convSM.completeSlot('name', order.name);
-  }
-  if (order.phone && !convSM.slotsCollected.has('phone')) {
-    convSM.completeSlot('phone', order.phone);
-  }
-  if (order.method && !convSM.slotsCollected.has('method')) {
-    convSM.completeSlot('method', order.method);
-  }
-  if (order.deliveryAddress && !convSM.slotsCollected.has('address')) {
-    convSM.completeSlot('address', order.deliveryAddress);
+    // Track general topics if session supports it
+    if (session.conversationContext && topicCategory) {
+      if (!session.conversationContext.generalTopicsDiscussed) {
+        session.conversationContext.generalTopicsDiscussed = [];
+      }
+      session.conversationContext.generalTopicsDiscussed.push(topicCategory);
+    }
+
+    // Cache general conversation responses
+    setCachedResponse(speech, { reply, mode: 'general', topicCategory }, session.langKey);
+
+  } else if (mode === 'order' || mode === 'mixed') {
+    // Order or mixed mode - update order object
+    session.order = { ...session.order, ...order };
+
+    // Update state machine based on order updates
+    if (order.name && !convSM.slotsCollected.has('name')) {
+      convSM.completeSlot('name', order.name);
+    }
+    if (order.phone && !convSM.slotsCollected.has('phone')) {
+      convSM.completeSlot('phone', order.phone);
+    }
+    if (order.method && !convSM.slotsCollected.has('method')) {
+      convSM.completeSlot('method', order.method);
+    }
+    if (order.deliveryAddress && !convSM.slotsCollected.has('address')) {
+      convSM.completeSlot('address', order.deliveryAddress);
+    }
+
+    // Track mode transition
+    if (mode === 'order' && convSM.currentState.name === 'FREE_CONVERSATION') {
+      convSM.transition('ORDER_TAKING', { trigger: 'order_intent_detected' });
+      convSM.setConversationMode('order');
+    }
+
+    // Cache successful response
+    setCachedResponse(speech, { reply, order, mode }, session.langKey);
   }
 
-  // Cache successful response
-  setCachedResponse(speech, { reply, order }, session.langKey);
-
-  // Check if done
-  if (order.done) {
+  // Check if done (only applicable for order/mixed modes)
+  if (order && order.done) {
     await finalizeOrderAndHangup({
       twiml,
       session,

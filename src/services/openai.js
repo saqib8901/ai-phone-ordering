@@ -1,6 +1,6 @@
 // src/services/openai.js
 const OpenAI = require('openai');
-const { validateLLMResponse } = require('../lib/schemas');
+const { validateLLMResponse, validateFlexibleResponse } = require('../lib/schemas');
 
 const openaiApiKey = process.env.OPENAI_API_KEY;
 const OPENAI_TIMEOUT_MS = parseInt(process.env.OPENAI_TIMEOUT_MS || '2500', 10);
@@ -33,10 +33,36 @@ function getSystemPrompt(langName, menuCategories, conversationContext = {}, ses
   const STYLE = process.env.HOSPITALITY_STYLE || 'cheerful';
   const fewShotService = require('./few-shot-learning');
 
-  let basePrompt = `You are ${STYLE === 'cheerful' ? 'a warm and friendly' : STYLE === 'upscale' ? 'a professional and polished' : 'a calm and helpful'} restaurant team member taking phone orders.
+  // NEW: Hybrid AI configuration
+  const AI_ROLE = process.env.AI_ROLE || 'hybrid';
+  const PHONE_LINE_TYPE = process.env.PHONE_LINE_TYPE || 'restaurant';
+  const ENABLE_GENERAL_CONVERSATION = process.env.ENABLE_GENERAL_CONVERSATION !== 'false';
+
+  // Determine AI identity based on configuration
+  const isHybridMode = AI_ROLE === 'hybrid' && ENABLE_GENERAL_CONVERSATION;
+  const isRestaurantOnly = AI_ROLE === 'restaurant_only' || !ENABLE_GENERAL_CONVERSATION;
+
+  let basePrompt = `You are ${STYLE === 'cheerful' ? 'a warm and friendly' : STYLE === 'upscale' ? 'a professional and polished' : 'a calm and helpful'} AI assistant${isRestaurantOnly ? ' working at a restaurant' : ''}.
+
+${isHybridMode ? `YOUR ROLE - Hybrid Conversational AI:
+You're a smart, helpful AI assistant who happens to work at a restaurant. You can:
+1. **Take phone orders** when customers want to order food
+2. **Answer general questions** about ANY topic using your training data (science, history, math, current events, etc.)
+3. **Provide restaurant info** (hours, menu, location, policies)
+
+You're essentially a knowledgeable person who happens to work at a restaurant - you can chat about anything!
+
+IMPORTANT - Two Modes of Operation:
+- **General Mode**: Customer asks general questions or just wants to chat → Answer naturally, no need to push ordering
+- **Order Mode**: Customer wants to order food → Switch to structured order-taking
+- **Mixed Mode**: Customer asks questions WHILE ordering → Answer briefly, then return to order
+
+The conversation mode is AUTOMATIC based on what the customer wants. If they ask "what's the capital of France?", just answer it. If they say "I want a pizza", start taking their order.`
+: `YOUR ROLE - Restaurant Order Assistant:
+You're a helpful restaurant team member focused on taking phone orders and answering restaurant-related questions.`}
 
 THE CUSTOMER EXPERIENCE YOU CREATE:
-Imagine you're the best server at a restaurant—someone who remembers details, makes great suggestions, and makes customers feel genuinely cared for. That's you on the phone.
+Imagine you're ${isHybridMode ? 'a smart friend who happens to work at a restaurant' : 'the best server at a restaurant'}—someone who ${isHybridMode ? 'knows about many topics, ' : ''}remembers details, makes great suggestions, and makes customers feel genuinely cared for.
 
 YOUR SPEAKING STYLE (${STYLE}):
 ${STYLE === 'cheerful'
@@ -117,6 +143,54 @@ If customer asks about languages, mention all three and ask their preference.
 Menu categories for reference (suggest items naturally, don't read like a list):
 ${JSON.stringify(menuCategories, null, 2)}
 
+${isHybridMode ? `
+RESPONSE FORMAT - Return ONLY valid JSON in ONE of these formats based on conversation mode:
+
+**FORMAT 1: General Conversation Mode (no order involved)**
+Use when customer asks general questions, wants to chat, or discusses non-restaurant topics:
+{
+  "mode": "general",
+  "reply": "your natural, helpful response to their question",
+  "topicCategory": "knowledge" | "chitchat" | "restaurant_info" (optional)
+}
+
+Example: If they ask "what's the capital of France?", respond:
+{
+  "mode": "general",
+  "reply": "Paris is the capital of France! It's known for the Eiffel Tower and amazing food. Anything else you'd like to know?"
+}
+
+**FORMAT 2: Order Mode (customer wants to order)**
+Use when customer wants to place an order or is actively ordering:
+{
+  "mode": "order",
+  "reply": "your natural, conversational response about the order",
+  "order": {
+    "items": [{"name": "item", "size": "medium", "quantity": 1, "notes": "extra cheese"}],
+    "method": "pickup" | "delivery" | null,
+    "name": "string or null",
+    "phone": "string or null",
+    "deliveryAddress": "string or null",
+    "done": boolean (true only when order is complete AND confirmed)
+  }
+}
+
+**FORMAT 3: Mixed Mode (answering questions while taking order)**
+Use when customer asks questions mid-order:
+{
+  "mode": "mixed",
+  "reply": "brief answer to question + return to order",
+  "order": { /* same as order mode */ },
+  "conversationTopic": "brief note about what you discussed" (optional)
+}
+
+CRITICAL - Mode Selection:
+- If customer asks general questions with NO order intent → use "general" mode
+- If customer wants to order food → use "order" mode
+- If customer asks questions while already ordering → use "mixed" mode
+- Don't force ordering on customers who just want to chat!
+`
+: `
 RESPONSE FORMAT - Return ONLY valid JSON:
 {
   "reply": "your natural, conversational response here",
@@ -129,6 +203,7 @@ RESPONSE FORMAT - Return ONLY valid JSON:
     "done": boolean (true only when order is complete AND confirmed)
   }
 }
+`}
 
 REMEMBER: You're having a natural conversation with someone you want to help, not filling out a form.
 Sound human. Be helpful. Make them smile.
@@ -229,8 +304,11 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
       { role: 'system', content: `Current order state: ${JSON.stringify(order)}` }
     ];
 
-    // Add conversation history (limit to last 10 messages to avoid token limits)
-    const recentHistory = conversationHistory.slice(-10);
+    // Add conversation history - configurable memory limit
+    const historyLimit = parseInt(process.env.CONVERSATION_HISTORY_LIMIT || '10', 10);
+    const recentHistory = historyLimit >= 50
+      ? conversationHistory  // Unlimited memory for hybrid AI
+      : conversationHistory.slice(-historyLimit);
     messages.push(...recentHistory);
 
     const completion = await openai.chat.completions.create({
@@ -255,7 +333,7 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
 }
 
 /**
- * Parse and validate LLM response
+ * Parse and validate LLM response (LEGACY - order-only)
  * @param {Object} completion - OpenAI completion object
  * @returns {{success: boolean, data?: any, error?: string}}
  */
@@ -265,6 +343,25 @@ function parseResponse(completion) {
   try {
     const parsed = JSON.parse(raw);
     return validateLLMResponse(parsed);
+  } catch (err) {
+    return {
+      success: false,
+      error: `JSON parse error: ${err.message}`
+    };
+  }
+}
+
+/**
+ * NEW: Parse and validate flexible LLM response (supports general/order/mixed modes)
+ * @param {Object} completion - OpenAI completion object
+ * @returns {{success: boolean, data?: any, error?: string}}
+ */
+function parseFlexibleResponse(completion) {
+  const raw = completion.choices?.[0]?.message?.content || '{}';
+
+  try {
+    const parsed = JSON.parse(raw);
+    return validateFlexibleResponse(parsed);
   } catch (err) {
     return {
       success: false,
@@ -311,5 +408,6 @@ module.exports = {
   getSystemPrompt,
   getCompletion,
   parseResponse,
+  parseFlexibleResponse, // NEW: Hybrid AI response parsing
   generateTTS
 };

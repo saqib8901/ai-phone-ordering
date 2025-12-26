@@ -31,7 +31,13 @@ function newSession() {
       lastInformationalTopic: null,   // Track if we just answered a policy question
       needsFollowUp: false,           // Flag to ask "Does that help?" on next turn
       emotionalSignals: [],           // ['frustrated', 'satisfied', 'confused']
-      communicationStyle: 'neutral'   // 'brief', 'chatty', 'formal'
+      communicationStyle: 'neutral',  // 'brief', 'chatty', 'formal'
+
+      // NEW: Hybrid AI general conversation tracking
+      generalTopicsDiscussed: [],     // ['science', 'weather', 'history']
+      knowledgeDomainsUsed: [],       // ['physics', 'geography', 'cooking']
+      conversationDepth: 1,           // Track depth of general discussion
+      orderIntentSignaled: false      // Has user expressed intent to order?
     },
 
     confusionCount: 0,

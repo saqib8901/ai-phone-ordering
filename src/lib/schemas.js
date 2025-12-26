@@ -91,10 +91,42 @@ const OrderSchema = z.object({
   done: z.boolean()
 });
 
+// Legacy schema - kept for backward compatibility
 const LLMResponseSchema = z.object({
   reply: z.string().min(1).max(500),
   order: OrderSchema
 });
+
+// ==== NEW: Flexible Response Schemas for Hybrid AI ====
+
+// General conversation mode - no order required
+const GeneralResponseSchema = z.object({
+  reply: z.string().min(1).max(500),
+  mode: z.literal('general'),
+  topicCategory: z.enum(['knowledge', 'chitchat', 'restaurant_info']).optional()
+});
+
+// Order-taking mode - includes order object
+const OrderResponseSchema = z.object({
+  reply: z.string().min(1).max(500),
+  mode: z.literal('order'),
+  order: OrderSchema
+});
+
+// Mixed mode - answering questions while taking order
+const MixedResponseSchema = z.object({
+  reply: z.string().min(1).max(500),
+  mode: z.literal('mixed'),
+  order: OrderSchema,
+  conversationTopic: z.string().optional()
+});
+
+// Discriminated union - validates based on mode field
+const FlexibleLLMResponseSchema = z.discriminatedUnion('mode', [
+  GeneralResponseSchema,
+  OrderResponseSchema,
+  MixedResponseSchema
+]);
 
 const SessionSchema = z.object({
   messages: z.array(z.object({
@@ -109,7 +141,7 @@ const SessionSchema = z.object({
 });
 
 /**
- * Validates and safely parses an LLM response
+ * Validates and safely parses an LLM response (LEGACY - order-only format)
  * @param {any} raw - Raw response object
  * @returns {{success: boolean, data?: any, error?: string}}
  */
@@ -124,6 +156,43 @@ function validateLLMResponse(raw) {
         error: result.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(', ')
       };
     }
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Validates flexible LLM response - supports general, order, and mixed modes
+ * Also handles legacy format for backward compatibility
+ * @param {any} raw - Raw response object
+ * @returns {{success: boolean, data?: any, error?: string}}
+ */
+function validateFlexibleResponse(raw) {
+  try {
+    // First try new flexible format
+    const flexibleResult = FlexibleLLMResponseSchema.safeParse(raw);
+    if (flexibleResult.success) {
+      return { success: true, data: flexibleResult.data };
+    }
+
+    // Fallback: Try legacy format (no mode field)
+    // If legacy format works, convert to order mode
+    const legacyResult = LLMResponseSchema.safeParse(raw);
+    if (legacyResult.success) {
+      return {
+        success: true,
+        data: {
+          ...legacyResult.data,
+          mode: 'order' // Legacy responses are always order mode
+        }
+      };
+    }
+
+    // Both failed - return flexible schema errors (more informative)
+    return {
+      success: false,
+      error: flexibleResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(', ')
+    };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -157,7 +226,14 @@ module.exports = {
   LLMResponseSchema,
   SessionSchema,
 
+  // NEW: Flexible response schemas
+  GeneralResponseSchema,
+  OrderResponseSchema,
+  MixedResponseSchema,
+  FlexibleLLMResponseSchema,
+
   // Validation functions
   validateLLMResponse,
+  validateFlexibleResponse, // NEW: Hybrid AI validation
   validateOrder
 };

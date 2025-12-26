@@ -2,9 +2,17 @@
 // Enhanced state machine with slot tracking to prevent question repetition
 
 const STATES = {
+  // NEW: Free-form conversation mode for general questions/chat
+  FREE_CONVERSATION: {
+    name: 'FREE_CONVERSATION',
+    allowedNext: ['ORDER_TAKING', 'POLICY_QUESTION', 'SMALL_TALK', 'LANGUAGE_SELECTION'],
+    requiredSlots: [],
+    systemBehavior: 'general_chat_and_qa',
+    mode: 'general'
+  },
   GREETING: {
     name: 'GREETING',
-    allowedNext: ['LANGUAGE_SELECTION', 'ORDER_TAKING'],
+    allowedNext: ['LANGUAGE_SELECTION', 'ORDER_TAKING', 'FREE_CONVERSATION'],
     requiredSlots: [],
     systemBehavior: 'greet_and_determine_language'
   },
@@ -118,6 +126,11 @@ class ConversationStateMachine {
     // NEW: Support conversational detours
     this.stateStack = [];  // Stack to return to previous state after detour
     this.detourStates = ['POLICY_QUESTION', 'CLARIFICATION', 'SMALL_TALK'];
+
+    // NEW: Hybrid AI mode tracking
+    this.conversationMode = 'unknown'; // 'general', 'order', 'mixed'
+    this.orderIntentDetected = false;
+    this.generalTopicsDiscussed = [];
   }
 
   /**
@@ -291,6 +304,68 @@ class ConversationStateMachine {
   }
 
   /**
+   * NEW: Detect if user wants to order vs just chat
+   * @param {string} userSpeech - What the user said
+   * @param {Object} currentOrder - Current order object
+   * @returns {{intent: string, confidence: string}} - Intent and confidence level
+   */
+  detectOrderIntent(userSpeech, currentOrder) {
+    const lowerSpeech = userSpeech.toLowerCase();
+
+    // Strong order signals
+    const strongOrderKeywords = [
+      /\b(want|need|order|get|have)\s+(a|an|some|the)?\s*(pizza|burger|sandwich|salad|drink)/i,
+      /\b(pickup|delivery)\b/i,
+      /\b(large|medium|small|extra)\s+(pizza|burger|fries)/i,
+      /\bi'?ll\s+(take|have|order)/i,
+      /\bcan\s+i\s+(get|have|order)/i
+    ];
+
+    // General conversation signals
+    const generalKeywords = [
+      /\b(what|how|when|where|why|who)\b/i,
+      /\b(tell me about|explain|describe)\b/i,
+      /\b(capital|weather|temperature|time|date)\b/i,
+      /\b(history|science|math|geography)\b/i
+    ];
+
+    // Check if user already has items in order
+    const hasOrderItems = currentOrder && currentOrder.items && currentOrder.items.length > 0;
+
+    // Check for strong order signals
+    for (const pattern of strongOrderKeywords) {
+      if (pattern.test(lowerSpeech)) {
+        this.orderIntentDetected = true;
+        return { intent: 'order', confidence: 'high' };
+      }
+    }
+
+    // If user already has order items, default to order mode
+    if (hasOrderItems) {
+      return { intent: 'order', confidence: 'medium' };
+    }
+
+    // Check for general conversation signals
+    for (const pattern of generalKeywords) {
+      if (pattern.test(lowerSpeech)) {
+        return { intent: 'general', confidence: 'medium' };
+      }
+    }
+
+    // Default: unknown (let LLM decide)
+    return { intent: 'unknown', confidence: 'low' };
+  }
+
+  /**
+   * NEW: Set conversation mode explicitly
+   * @param {string} mode - 'general', 'order', or 'mixed'
+   */
+  setConversationMode(mode) {
+    this.conversationMode = mode;
+    console.log(`[ConversationStateMachine] ${this.callSid}: Mode set to ${mode}`);
+  }
+
+  /**
    * Get conversation context for LLM prompting
    */
   getConversationContext() {
@@ -304,7 +379,12 @@ class ConversationStateMachine {
       attemptNumber: this.currentSlotBeingCollected
         ? this.questionAskedForSlot[this.currentSlotBeingCollected]?.attemptCount || 1
         : 1,
-      stateHistory: this.stateHistory.slice(-3) // Last 3 transitions
+      stateHistory: this.stateHistory.slice(-3), // Last 3 transitions
+
+      // NEW: Hybrid AI context
+      conversationMode: this.conversationMode,
+      orderIntentDetected: this.orderIntentDetected,
+      generalTopicsDiscussed: this.generalTopicsDiscussed
     };
   }
 
@@ -330,7 +410,12 @@ class ConversationStateMachine {
       currentSlotBeingCollected: this.currentSlotBeingCollected,
       slotsCollected: Array.from(this.slotsCollected),
       questionAskedForSlot: this.questionAskedForSlot,
-      createdAt: this.createdAt
+      createdAt: this.createdAt,
+
+      // NEW: Hybrid AI state
+      conversationMode: this.conversationMode,
+      orderIntentDetected: this.orderIntentDetected,
+      generalTopicsDiscussed: this.generalTopicsDiscussed
     };
   }
 
@@ -345,6 +430,12 @@ class ConversationStateMachine {
     machine.slotsCollected = new Set(data.slotsCollected || []);
     machine.questionAskedForSlot = data.questionAskedForSlot || {};
     machine.createdAt = data.createdAt || Date.now();
+
+    // NEW: Restore hybrid AI state
+    machine.conversationMode = data.conversationMode || 'unknown';
+    machine.orderIntentDetected = data.orderIntentDetected || false;
+    machine.generalTopicsDiscussed = data.generalTopicsDiscussed || [];
+
     return machine;
   }
 }

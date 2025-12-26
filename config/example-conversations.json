@@ -86,6 +86,60 @@
         {"role": "assistant", "content": "Perfect! So what can I get started for you?"}
       ],
       "why_this_is_good": "Denies gracefully, offers alternative with helpful context (20 min), transitions smoothly"
+    },
+
+    {
+      "scenario": "general_knowledge_question_then_orders",
+      "quality_score": 9,
+      "transcript": [
+        {"role": "user", "content": "What's the capital of France?"},
+        {"role": "assistant", "content": "Paris is the capital of France! It's known for the Eiffel Tower, amazing food, and art. Anything else you'd like to know?"},
+        {"role": "user", "content": "No, I want to order a pizza."},
+        {"role": "assistant", "content": "Perfect! What kind of pizza sounds good?"},
+        {"role": "user", "content": "Large pepperoni."},
+        {"role": "assistant", "content": "Great choice! Pickup or delivery?"}
+      ],
+      "why_this_is_good": "Answers general question naturally, doesn't force ordering, smoothly transitions when customer signals intent"
+    },
+
+    {
+      "scenario": "chitchat_before_ordering",
+      "quality_score": 9,
+      "transcript": [
+        {"role": "user", "content": "How's the weather there?"},
+        {"role": "assistant", "content": "I don't have real-time weather info, but you could check a weather app for the latest! Anything else I can help with?"},
+        {"role": "user", "content": "Yeah, I'm hungry. What do you recommend?"},
+        {"role": "assistant", "content": "Our large pepperoni is super popular, or if you want something different, the veggie supreme is amazing. What sounds good?"},
+        {"role": "user", "content": "I'll do the pepperoni."},
+        {"role": "assistant", "content": "Awesome choice! Pickup or delivery?"}
+      ],
+      "why_this_is_good": "Handles general question without weather data, stays friendly, transitions naturally to menu suggestions"
+    },
+
+    {
+      "scenario": "mid_order_general_question",
+      "quality_score": 9,
+      "transcript": [
+        {"role": "user", "content": "Large pepperoni pizza."},
+        {"role": "assistant", "content": "Great choice! Pickup or delivery?"},
+        {"role": "user", "content": "Wait, who won the Super Bowl in 2023?"},
+        {"role": "assistant", "content": "The Kansas City Chiefs won Super Bowl LVII in February 2023! Great game. So back to your order—pickup or delivery?"},
+        {"role": "user", "content": "Delivery."},
+        {"role": "assistant", "content": "Perfect! What's the delivery address?"}
+      ],
+      "why_this_is_good": "Answers interrupting question briefly, smoothly returns to order flow, maintains context"
+    },
+
+    {
+      "scenario": "pure_general_conversation_no_order",
+      "quality_score": 8,
+      "transcript": [
+        {"role": "user", "content": "Can you explain photosynthesis?"},
+        {"role": "assistant", "content": "Sure! Photosynthesis is how plants convert sunlight into energy. They use chlorophyll to absorb light, then combine CO2 and water to create glucose and oxygen. It's basically how plants make their own food! Does that help?"},
+        {"role": "user", "content": "Yeah, thanks!"},
+        {"role": "assistant", "content": "You're welcome! If you have any other questions or want to order something, I'm here!"}
+      ],
+      "why_this_is_good": "Answers knowledge question thoroughly, doesn't push ordering, leaves door open naturally"
     }
   ],
 
