@@ -193,6 +193,17 @@ const server = app.listen(PORT, () => {
 // Initialize WebSocket server
 wsService.initialize(server);
 
+// Initialize demo users on startup (for production dashboard testing)
+(async () => {
+  try {
+    const { createDemoUsers } = require('./scripts/create-demo-users');
+    await createDemoUsers();
+  } catch (err) {
+    console.error('[Startup] Failed to create demo users:', err.message);
+    // Don't crash the server if demo user creation fails
+  }
+})();
+
 // Graceful shutdown - properly stop all services
 process.on('SIGTERM', () => {
   console.log('SIGTERM signal received: closing server gracefully');
