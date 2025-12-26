@@ -16,10 +16,38 @@ class WebSocketService {
    * @param {http.Server} server - HTTP server instance
    */
   initialize(server) {
-    this.wss = new WebSocket.Server({ server, path: '/ws' });
+    const LOVABLE_FRONTEND_URL = process.env.LOVABLE_FRONTEND_URL || 'https://your-app.lovable.dev';
 
-    this.wss.on('connection', (ws) => {
-      console.log('[WebSocket] New client connected');
+    this.wss = new WebSocket.Server({
+      server,
+      path: '/ws',
+      verifyClient: (info) => {
+        const origin = info.origin;
+
+        // Allowed origins for WebSocket connections
+        const allowedOrigins = [
+          LOVABLE_FRONTEND_URL,
+          'http://localhost:5173',
+          'http://localhost:3000',
+          'http://127.0.0.1:5173',
+          'http://127.0.0.1:3000'
+        ];
+
+        // Check if origin is allowed
+        const isAllowed = allowedOrigins.some(allowed => origin === allowed || origin?.includes(allowed));
+
+        // Also allow any lovableproject.com or lovable.dev subdomain
+        if (isAllowed || origin?.includes('lovableproject.com') || origin?.includes('lovable.dev')) {
+          return true;
+        }
+
+        console.warn(`[WebSocket] Blocked origin: ${origin}`);
+        return false;
+      }
+    });
+
+    this.wss.on('connection', (ws, req) => {
+      console.log(`[WebSocket] New client connected from ${req.headers.origin || 'unknown'}`);
       this.clients.add(ws);
 
       ws.on('close', () => {

@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../lib/database');
 const fewShotService = require('../services/few-shot-learning');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
 
 /**
  * POST /api/training/rate-call
@@ -17,7 +18,7 @@ const fewShotService = require('../services/few-shot-learning');
  *   "exportAsExample": true
  * }
  */
-router.post('/rate-call', express.json(), async (req, res) => {
+router.post('/rate-call', requireAuth, express.json(), async (req, res) => {
   const { callSid, qualityScore, scenario, whyGood, exportAsExample } = req.body;
 
   if (!callSid) {
@@ -72,7 +73,7 @@ router.post('/rate-call', express.json(), async (req, res) => {
  * GET /api/training/examples
  * Get all training examples
  */
-router.get('/examples', (req, res) => {
+router.get('/examples', requireAuth, (req, res) => {
   try {
     res.json({
       examples: fewShotService.examples.high_quality_examples,
@@ -89,7 +90,7 @@ router.get('/examples', (req, res) => {
  * POST /api/training/reload
  * Reload training examples from disk
  */
-router.post('/reload', (req, res) => {
+router.post('/reload', requireAdmin, (req, res) => {
   try {
     fewShotService.reloadExamples();
     res.json({
@@ -105,7 +106,7 @@ router.post('/reload', (req, res) => {
  * GET /api/training/recent-calls
  * Get recent high-quality calls that could become training examples
  */
-router.get('/recent-calls', (req, res) => {
+router.get('/recent-calls', requireAuth, (req, res) => {
   try {
     const limit = parseInt(req.query.limit) || 10;
     const minConfidence = parseFloat(req.query.minConfidence) || 0.7;
@@ -140,7 +141,7 @@ router.get('/recent-calls', (req, res) => {
  * DELETE /api/training/example/:index
  * Remove a training example by index
  */
-router.delete('/example/:index', (req, res) => {
+router.delete('/example/:index', requireAdmin, (req, res) => {
   try {
     const index = parseInt(req.params.index);
 

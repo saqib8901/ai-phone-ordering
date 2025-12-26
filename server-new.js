@@ -31,20 +31,39 @@ const app = express();
 
 // CORS Configuration - Allow Lovable and localhost
 const cors = require('cors');
-app.use(cors({
+const LOVABLE_FRONTEND_URL = process.env.LOVABLE_FRONTEND_URL || 'https://your-app.lovable.dev';
+
+const corsOptions = {
   origin: function(origin, callback) {
+    // Allow requests with no origin (mobile apps, curl, etc.)
     if (!origin) return callback(null, true);
-    if (origin.includes('lovableproject.com') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1')) {
+
+    // Allowed origins
+    const allowedOrigins = [
+      LOVABLE_FRONTEND_URL,
+      'http://localhost:5173',  // Lovable local dev
+      'http://localhost:3000',  // Local testing
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:3000'
+    ];
+
+    // Check if origin is allowed
+    const isAllowed = allowedOrigins.some(allowed => origin === allowed || origin.includes(allowed));
+
+    // Also allow any lovableproject.com subdomain
+    if (isAllowed || origin.includes('lovableproject.com') || origin.includes('lovable.dev')) {
       return callback(null, true);
     }
-    return callback(null, true);
+
+    console.warn(`[CORS] Blocked origin: ${origin}`);
+    return callback(new Error('Not allowed by CORS'));
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
-}));
+};
+
+app.use(cors(corsOptions));
 
 // Middleware
 app.use(express.json());

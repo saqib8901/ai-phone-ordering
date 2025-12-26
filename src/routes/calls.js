@@ -3,12 +3,13 @@ const express = require('express');
 const router = express.Router();
 const db = require('../lib/database');
 const callLogger = require('../services/call-logger');
+const { requireAuth } = require('../middleware/auth');
 
 /**
  * GET /api/calls
  * Get all call logs with optional filters
  */
-router.get('/', (req, res) => {
+router.get('/', requireAuth, (req, res) => {
   try {
     const { status, lowConfidence } = req.query;
 
@@ -40,7 +41,7 @@ router.get('/', (req, res) => {
  * GET /api/calls/failed
  * Get failed call logs
  */
-router.get('/failed', (req, res) => {
+router.get('/failed', requireAuth, (req, res) => {
   try {
     const calls = db.getFailedCallLogs();
     res.json({
@@ -61,7 +62,7 @@ router.get('/failed', (req, res) => {
  * GET /api/calls/escalated
  * Get escalated call logs
  */
-router.get('/escalated', (req, res) => {
+router.get('/escalated', requireAuth, (req, res) => {
   try {
     const calls = db.getEscalatedCallLogs();
     res.json({
@@ -82,7 +83,7 @@ router.get('/escalated', (req, res) => {
  * GET /api/calls/active
  * Get currently active calls
  */
-router.get('/active', (req, res) => {
+router.get('/active', requireAuth, (req, res) => {
   try {
     const activeCalls = callLogger.getActiveCalls();
     res.json({
@@ -111,7 +112,7 @@ router.get('/active', (req, res) => {
  * GET /api/calls/:callSid
  * Get detailed call log by SID
  */
-router.get('/:callSid', (req, res) => {
+router.get('/:callSid', requireAuth, (req, res) => {
   try {
     const { callSid } = req.params;
 
@@ -161,7 +162,7 @@ router.get('/:callSid', (req, res) => {
  * GET /api/calls/stats/summary
  * Get call statistics summary
  */
-router.get('/stats/summary', (req, res) => {
+router.get('/stats/summary', requireAuth, (req, res) => {
   try {
     const allCalls = db.getAllCallLogs();
     const failedCalls = db.getFailedCallLogs();

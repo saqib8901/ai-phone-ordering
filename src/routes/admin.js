@@ -3,19 +3,20 @@ const express = require('express');
 const router = express.Router();
 const { reloadMenu } = require('../lib/menu');
 const { getAllCustomers, getCustomerWithOrders } = require('../lib/database');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
 
 /**
- * Reload menu from file
+ * Reload menu from file (admin only)
  */
-router.post('/reload-menu', (req, res) => {
+router.post('/reload-menu', requireAdmin, (req, res) => {
   const menu = reloadMenu();
   res.json({ ok: true, categories: Object.keys(menu.categories) });
 });
 
 /**
- * Get all customers with summary
+ * Get all customers with summary (authenticated)
  */
-router.get('/customers', (req, res) => {
+router.get('/customers', requireAuth, (req, res) => {
   const customers = getAllCustomers();
   const list = customers.map(c => ({
     phone: c.phone,
@@ -28,9 +29,9 @@ router.get('/customers', (req, res) => {
 });
 
 /**
- * Get customer details with order history
+ * Get customer details with order history (authenticated)
  */
-router.get('/customers/:phone', (req, res) => {
+router.get('/customers/:phone', requireAuth, (req, res) => {
   const phone = req.params.phone;
   const profile = getCustomerWithOrders(phone);
   if (!profile) {

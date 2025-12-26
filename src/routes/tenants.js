@@ -3,12 +3,13 @@ const express = require('express');
 const router = express.Router();
 const dbMulti = require('../lib/database-multitenant');
 const db = require('../lib/database');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
 
 /**
  * GET /api/tenants
  * Get all tenants (admin only)
  */
-router.get('/', (req, res) => {
+router.get('/', requireAdmin, (req, res) => {
   try {
     const tenants = dbMulti.getAllTenants();
 
@@ -40,7 +41,7 @@ router.get('/', (req, res) => {
  * GET /api/tenants/:id
  * Get tenant by ID
  */
-router.get('/:id', (req, res) => {
+router.get('/:id', requireAuth, (req, res) => {
   try {
     const { id } = req.params;
     const tenant = dbMulti.getTenant(parseInt(id));
@@ -88,7 +89,7 @@ router.get('/:id', (req, res) => {
  * POST /api/tenants
  * Create new tenant (admin only)
  */
-router.post('/', async (req, res) => {
+router.post('/', requireAdmin, async (req, res) => {
   try {
     const { businessName, businessType, phoneNumber, email, twilioPhoneNumber, adminUser } = req.body;
 
@@ -140,7 +141,7 @@ router.post('/', async (req, res) => {
  * PUT /api/tenants/:id
  * Update tenant (admin only)
  */
-router.put('/:id', (req, res) => {
+router.put('/:id', requireAdmin, (req, res) => {
   try {
     const { id } = req.params;
     const { businessName, businessType, phoneNumber, email, status, twilioPhoneNumber } = req.body;
@@ -180,7 +181,7 @@ router.put('/:id', (req, res) => {
  * GET /api/tenants/:id/stats
  * Get tenant statistics
  */
-router.get('/:id/stats', (req, res) => {
+router.get('/:id/stats', requireAuth, (req, res) => {
   try {
     const { id } = req.params;
     const tenantId = parseInt(id);
@@ -240,7 +241,7 @@ router.get('/:id/stats', (req, res) => {
  * GET /api/tenants/:id/settings
  * Get tenant settings
  */
-router.get('/:id/settings', (req, res) => {
+router.get('/:id/settings', requireAuth, (req, res) => {
   try {
     const { id } = req.params;
     const settings = dbMulti.getTenantSettings(parseInt(id));
@@ -270,7 +271,7 @@ router.get('/:id/settings', (req, res) => {
  * PUT /api/tenants/:id/settings
  * Update tenant settings
  */
-router.put('/:id/settings', (req, res) => {
+router.put('/:id/settings', requireAuth, (req, res) => {
   try {
     const { id } = req.params;
     const settings = req.body;

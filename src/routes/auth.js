@@ -2,6 +2,8 @@
 const express = require('express');
 const router = express.Router();
 const dbMulti = require('../lib/database-multitenant');
+const { generateToken } = require('../lib/jwt');
+const { requireAuth } = require('../middleware/auth');
 
 /**
  * POST /api/auth/login
@@ -41,8 +43,12 @@ router.post('/login', async (req, res) => {
       ipAddress: req.ip
     });
 
+    // Generate JWT token
+    const token = generateToken(user);
+
     res.json({
       success: true,
+      token,
       user: {
         id: user.id,
         email: user.email,
@@ -116,21 +122,12 @@ router.post('/register', async (req, res) => {
 
 /**
  * GET /api/auth/me
- * Get current user info (would need session/JWT middleware in production)
+ * Get current user info from JWT token
  */
-router.get('/me', async (req, res) => {
+router.get('/me', requireAuth, async (req, res) => {
   try {
-    // In production, get userId from JWT token or session
-    const userId = req.query.userId || req.headers['x-user-id'];
-
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        error: 'Not authenticated'
-      });
-    }
-
-    const user = dbMulti.getUserById(parseInt(userId));
+    // User info comes from JWT token (attached by requireAuth middleware)
+    const user = dbMulti.getUserById(req.user.id);
 
     if (!user) {
       return res.status(404).json({
@@ -168,6 +165,22 @@ router.get('/me', async (req, res) => {
       error: 'Internal server error'
     });
   }
+});
+
+/**
+ * GET /api/auth/verify
+ * Verify JWT token validity
+ */
+router.get('/verify', requireAuth, (req, res) => {
+  res.json({
+    success: true,
+    user: {
+      id: req.user.id,
+      email: req.user.email,
+      role: req.user.role,
+      tenantId: req.user.tenantId
+    }
+  });
 });
 
 module.exports = router;
