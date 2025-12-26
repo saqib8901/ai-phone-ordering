@@ -21,7 +21,39 @@ function gatherOpts(session) {
     timeout: 4,
     language: lang.code,
     speechTimeout: 'auto',
-    bargeIn: true
+    bargeIn: true,
+    // Background noise filtering
+    speechModel: 'phone_call',  // Optimized for phone calls, filters background noise
+    enhanced: true,              // Use enhanced speech recognition
+    profanityFilter: false       // Don't filter profanity (could block valid words)
+  };
+}
+
+/**
+ * Get Twilio gather options for phone number collection (supports speech + DTMF)
+ * @param {Object} session - Session object
+ * @returns {Object} Gather options with dual input
+ */
+function gatherPhoneOpts(session) {
+  const langKey = session?.langKey || DEFAULT_LANG_KEY;
+  const lang = getLanguage(langKey);
+
+  return {
+    input: 'speech dtmf',        // Accept both speech AND keypad input
+    action: '/twilio/assistant',
+    method: 'POST',
+    timeout: 6,                   // Longer timeout for typing
+    language: lang.code,
+    speechTimeout: 'auto',
+    bargeIn: true,
+    numDigits: 10,                // Expect 10-digit phone number on keypad
+    finishOnKey: '#',             // User can press # when done typing
+    // Background noise filtering
+    speechModel: 'phone_call',
+    enhanced: true,
+    profanityFilter: false,
+    // Hints for better speech recognition of phone numbers
+    hints: '0,1,2,3,4,5,6,7,8,9,zero,one,two,three,four,five,six,seven,eight,nine'
   };
 }
 
@@ -100,6 +132,7 @@ async function sayWithElevenLabs(target, text, opts = {}) {
 
 module.exports = {
   gatherOpts,
+  gatherPhoneOpts,
   saySSML,
   sayWithElevenLabs
 };

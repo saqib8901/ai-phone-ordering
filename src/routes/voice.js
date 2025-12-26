@@ -4,7 +4,7 @@ const twilio = require('twilio');
 const router = express.Router();
 
 const { getSession, clearSession } = require('../lib/session');
-const { gatherOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
+const { gatherOpts, gatherPhoneOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
@@ -143,7 +143,9 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   const T0 = Date.now();
   const callSid = req.body.CallSid;
-  const speech = (req.body.SpeechResult || '').trim();
+  let speech = (req.body.SpeechResult || '').trim();
+  const digits = req.body.Digits || null;  // DTMF keypad input
+  const callerNumber = req.body.From || null;  // Caller's phone number
   const sttConfidence = parseFloat(req.body.Confidence || '1.0');
   const twiml = new twilio.twiml.VoiceResponse();
   const session = getSession(callSid);
@@ -156,6 +158,20 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     session.convStateMachine = new ConversationStateMachine(callSid);
   }
   const convSM = session.convStateMachine;
+
+  // Handle DTMF input (keypad) - user typed phone number
+  if (digits && !speech) {
+    speech = digits;  // Treat digits as speech input
+    log({ path: 'dtmf_input', digits, slot: convSM.currentSlotBeingCollected });
+  }
+
+  // Handle "this one" for phone number (use caller's number)
+  if (speech && /\b(this\s+one|this\s+number|same|my\s+number)\b/i.test(speech) && convSM.currentSlotBeingCollected === 'phone') {
+    if (callerNumber) {
+      speech = callerNumber.replace(/^\+1/, '');  // Remove +1 country code
+      log({ path: 'phone_this_one', originalSpeech: req.body.SpeechResult, replacedWith: speech });
+    }
+  }
 
   // No speech detected
   if (!speech) {
@@ -673,8 +689,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // Continue conversation
-  const gather = twiml.gather(gatherOpts(session));
+  // Continue conversation - use special phone gather if collecting phone number
+  const isCollectingPhone = convSM.currentSlotBeingCollected === 'phone';
+  const gather = twiml.gather(isCollectingPhone ? gatherPhoneOpts(session) : gatherOpts(session));
 
   // Check if we just provided informational content and should close the loop
   const wasInformational = /\b(hours?|open|close|located|address|deliver|zone|area|wine|byob|policy|policies|special|recommend|suggest)\b/i.test(reply);
