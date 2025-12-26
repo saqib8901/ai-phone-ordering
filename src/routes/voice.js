@@ -687,7 +687,12 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     lastInformationalTopic: null,
     needsFollowUp: false,
     emotionalSignals: [],
-    communicationStyle: 'neutral'
+    communicationStyle: 'neutral',
+    // Hybrid AI fields
+    generalTopicsDiscussed: [],
+    knowledgeDomainsUsed: [],
+    conversationDepth: 1,
+    orderIntentSignaled: false
   };
 
   if (wasInformational && !reply.includes('?')) {
