@@ -193,14 +193,16 @@ const server = app.listen(PORT, () => {
 // Initialize WebSocket server
 wsService.initialize(server);
 
-// Initialize demo users on startup (for production dashboard testing)
+// Initialize demo data on startup (for production dashboard testing)
 (async () => {
   try {
     const { createDemoUsers } = require('./scripts/create-demo-users');
+    const { createDemoCalls } = require('./scripts/create-demo-calls');
     await createDemoUsers();
+    createDemoCalls();
   } catch (err) {
-    console.error('[Startup] Failed to create demo users:', err.message);
-    // Don't crash the server if demo user creation fails
+    console.error('[Startup] Failed to create demo data:', err.message);
+    // Don't crash the server if demo data creation fails
   }
 })();
 
