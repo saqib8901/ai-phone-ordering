@@ -4,13 +4,23 @@ This document contains demo user credentials for testing the AI Phone Ordering a
 
 ## Quick Start
 
-To create demo users in your local or production database, run:
+### Automatic Creation (Production)
+
+Demo users are **automatically created** when the server starts. You don't need to do anything manually - the users will be available as soon as the server is running.
+
+### Manual Creation (Local Development)
+
+To manually create demo users in your local database, run:
 
 ```bash
 node scripts/create-demo-users.js
 ```
 
 This script is **idempotent** - it can be run multiple times safely and will skip creation if users already exist.
+
+### How It Works
+
+The server automatically runs `create-demo-users.js` on startup (see `server-new.js` line 196-205). This ensures demo users are always available in production without manual intervention.
 
 ---
 
