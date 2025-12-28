@@ -30,11 +30,13 @@ class CallLogger {
    * Start tracking a new call
    * @param {string} callSid - Twilio call SID
    * @param {string} customerPhone - Customer phone number
+   * @param {number} tenantId - Tenant ID (defaults to 1 for backwards compatibility)
    */
-  startCall(callSid, customerPhone) {
+  startCall(callSid, customerPhone, tenantId = 1) {
     const callData = {
       callSid,
       customerPhone,
+      tenantId,  // Track which tenant this call belongs to
       startTime: Date.now(),
       transcript: [],
       stateHistory: [],
@@ -46,11 +48,12 @@ class CallLogger {
 
     this.activeCalls.set(callSid, callData);
 
-    // Create initial database record
+    // Create initial database record with tenant_id
     db.saveCallLog({
       callSid,
       customerPhone,
-      finalStatus: 'in_progress'
+      finalStatus: 'in_progress',
+      tenant_id: tenantId  // Save tenant_id to database
     });
 
     // Broadcast call start via WebSocket
@@ -59,7 +62,7 @@ class CallLogger {
       ws.broadcastCallStart(callData);
     }
 
-    console.log(`[CallLogger] Started tracking call ${callSid} from ${customerPhone}`);
+    console.log(`[CallLogger] Started tracking call ${callSid} from ${customerPhone} (Tenant: ${tenantId})`);
   }
 
   /**

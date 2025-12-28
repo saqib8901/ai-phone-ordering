@@ -7,20 +7,45 @@ const { requireAuth } = require('../middleware/auth');
 
 /**
  * GET /api/calls
- * Get all call logs with optional filters
+ * Get all call logs with optional filters (tenant-scoped)
  */
 router.get('/', requireAuth, (req, res) => {
   try {
     const { status, lowConfidence } = req.query;
+    const dbMulti = require('../lib/database-multitenant');
 
     let calls;
-    if (status) {
-      calls = db.getCallLogsByStatus(status);
-    } else if (lowConfidence) {
-      const threshold = parseFloat(lowConfidence) || 0.5;
-      calls = db.getLowConfidenceCallLogs(threshold);
+
+    // Admin sees all tenants, business users see only their tenant
+    if (req.user.role === 'admin') {
+      // Admin: Get calls from all tenants
+      if (status) {
+        calls = db.getCallLogsByStatus(status);
+      } else if (lowConfidence) {
+        const threshold = parseFloat(lowConfidence) || 0.5;
+        calls = db.getLowConfidenceCallLogs(threshold);
+      } else {
+        calls = db.getAllCallLogs();
+      }
     } else {
-      calls = db.getAllCallLogs();
+      // Business user: Get only calls for their tenant
+      if (!req.user.tenantId) {
+        return res.status(403).json({
+          success: false,
+          error: 'No tenant associated with this user'
+        });
+      }
+
+      calls = dbMulti.getCallLogsByTenant(req.user.tenantId);
+
+      // Apply filters if provided
+      if (status) {
+        calls = calls.filter(c => c.final_status === status);
+      }
+      if (lowConfidence) {
+        const threshold = parseFloat(lowConfidence) || 0.5;
+        calls = calls.filter(c => c.confidence_score < threshold);
+      }
     }
 
     res.json({
@@ -39,11 +64,22 @@ router.get('/', requireAuth, (req, res) => {
 
 /**
  * GET /api/calls/failed
- * Get failed call logs
+ * Get failed call logs (tenant-scoped)
  */
 router.get('/failed', requireAuth, (req, res) => {
   try {
-    const calls = db.getFailedCallLogs();
+    const dbMulti = require('../lib/database-multitenant');
+    let calls;
+
+    if (req.user.role === 'admin') {
+      calls = db.getFailedCallLogs();
+    } else {
+      if (!req.user.tenantId) {
+        return res.status(403).json({ success: false, error: 'No tenant associated with this user' });
+      }
+      calls = dbMulti.getCallLogsByTenant(req.user.tenantId).filter(c => c.final_status === 'failed');
+    }
+
     res.json({
       success: true,
       count: calls.length,
@@ -60,11 +96,22 @@ router.get('/failed', requireAuth, (req, res) => {
 
 /**
  * GET /api/calls/escalated
- * Get escalated call logs
+ * Get escalated call logs (tenant-scoped)
  */
 router.get('/escalated', requireAuth, (req, res) => {
   try {
-    const calls = db.getEscalatedCallLogs();
+    const dbMulti = require('../lib/database-multitenant');
+    let calls;
+
+    if (req.user.role === 'admin') {
+      calls = db.getEscalatedCallLogs();
+    } else {
+      if (!req.user.tenantId) {
+        return res.status(403).json({ success: false, error: 'No tenant associated with this user' });
+      }
+      calls = dbMulti.getCallLogsByTenant(req.user.tenantId).filter(c => c.escalated === 1);
+    }
+
     res.json({
       success: true,
       count: calls.length,

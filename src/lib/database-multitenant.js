@@ -628,5 +628,25 @@ module.exports = {
   // Activity log
   logActivity,
   getActivityByTenant,
-  getAllActivity
+  getAllActivity,
+  // Call logs (multi-tenant queries)
+  getCallLogsByTenant: (tenantId) => {
+    const stmt = db.prepare(`
+      SELECT * FROM call_logs
+      WHERE tenant_id = ?
+      ORDER BY created_at DESC
+      LIMIT 100
+    `);
+    return stmt.all(tenantId);
+  },
+  // Menu items (multi-tenant queries)
+  getMenuItems: (tenantId) => {
+    const stmt = db.prepare(`
+      SELECT * FROM menu_items
+      WHERE tenant_id = ?
+      ORDER BY category, name
+    `);
+    const items = stmt.all(tenantId);
+    return items.length > 0 ? items : []; // Return empty array if no items
+  }
 };

@@ -89,7 +89,43 @@ async function finalizeOrderAndHangup({ twiml, session, callSid, pathLabel, log,
 router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const callSid = req.body.CallSid;
   const customerPhone = req.body.From;
+  const twilioNumber = req.body.To;  // The number the customer called
+
+  // CRITICAL: Multi-tenant routing - lookup tenant by Twilio number
+  const dbMulti = require('../lib/database-multitenant');
+  const tenant = dbMulti.getTenantByPhone(twilioNumber);
+
+  if (!tenant) {
+    console.error(`[Voice] No tenant found for number: ${twilioNumber}`);
+    const twiml = new twilio.twiml.VoiceResponse();
+    twiml.say('Sorry, this service is temporarily unavailable.');
+    twiml.hangup();
+    return res.type('text/xml').send(twiml.toString());
+  }
+
+  // Check if tenant is active
+  if (tenant.status !== 'active') {
+    console.warn(`[Voice] Tenant ${tenant.id} (${tenant.business_name}) is ${tenant.status}`);
+    const twiml = new twilio.twiml.VoiceResponse();
+    twiml.say('This service is currently unavailable. Please try again later.');
+    twiml.hangup();
+    return res.type('text/xml').send(twiml.toString());
+  }
+
+  console.log(`[Voice] Call ${callSid} routed to tenant ${tenant.id} (${tenant.business_name})`);
+
+  // Get tenant-specific settings
+  const tenantSettings = dbMulti.getTenantSettings(tenant.id);
+
+  // Initialize session with tenant context
   const session = getSession(callSid);
+  session.tenantId = tenant.id;
+  session.tenantName = tenant.business_name;
+  session.tenantSettings = tenantSettings;
+
+  // Load tenant-specific menu
+  const menuItems = dbMulti.getMenuItems(tenant.id);
+  session.menu = menuItems;
 
   // NEW: Initialize conversation state machine
   if (!session.convStateMachine) {
@@ -100,8 +136,8 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Record metrics
   MetricsCollector.recordCallStart(callSid, customerPhone);
 
-  // Initialize call tracking
-  callLogger.startCall(callSid, customerPhone);
+  // Initialize call tracking with tenant_id
+  callLogger.startCall(callSid, customerPhone, tenant.id);
   stateMachine.initialize(callSid, false);
 
   const twiml = new twilio.twiml.VoiceResponse();

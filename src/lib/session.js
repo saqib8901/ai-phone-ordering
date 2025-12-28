@@ -24,6 +24,12 @@ function newSession() {
     languageConfirmed: false,
     greetedReturning: false,
 
+    // Multi-tenant context
+    tenantId: null,           // Set by voice.js after tenant lookup
+    tenantName: null,         // Business name for logging
+    tenantSettings: {},       // Tenant-specific settings (language, hours, API keys, etc.)
+    menu: [],                 // Tenant-specific menu items
+
     // Conversational context memory for human-like interactions
     conversationContext: {
       topicsDiscussed: [],           // ['hours', 'delivery_zone', 'specials']
