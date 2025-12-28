@@ -31,6 +31,8 @@ const app = express();
 
 // CORS Configuration - Allow Lovable and localhost
 const cors = require('cors');
+const rateLimit = require('express-rate-limit');
+
 const LOVABLE_FRONTEND_URL = process.env.LOVABLE_FRONTEND_URL || 'https://your-app.lovable.dev';
 
 const corsOptions = {
@@ -38,7 +40,7 @@ const corsOptions = {
     // Allow requests with no origin (mobile apps, curl, etc.)
     if (!origin) return callback(null, true);
 
-    // Allowed origins
+    // Allowed origins - STRICT MATCHING (no .includes() to prevent subdomain attacks)
     const allowedOrigins = [
       LOVABLE_FRONTEND_URL,
       'http://localhost:5173',  // Lovable local dev
@@ -47,11 +49,15 @@ const corsOptions = {
       'http://127.0.0.1:3000'
     ];
 
-    // Check if origin is allowed
-    const isAllowed = allowedOrigins.some(allowed => origin === allowed || origin.includes(allowed));
+    // FIXED: Use strict equality check instead of .includes() to prevent attacks like:
+    // "evil-lovableproject.com.attacker.com" or "lovable.dev.malicious.com"
+    const isAllowed = allowedOrigins.some(allowed => origin === allowed);
 
-    // Also allow any lovableproject.com subdomain
-    if (isAllowed || origin.includes('lovableproject.com') || origin.includes('lovable.dev')) {
+    // Allow any subdomain of lovableproject.com or lovable.dev (secure regex check)
+    const isLovableSubdomain = /^https?:\/\/[a-z0-9-]+\.lovableproject\.com$/.test(origin) ||
+                               /^https?:\/\/[a-z0-9-]+\.lovable\.dev$/.test(origin);
+
+    if (isAllowed || isLovableSubdomain) {
       return callback(null, true);
     }
 
@@ -64,6 +70,35 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
+
+// ===== CRITICAL: Rate Limiting for Twilio Routes =====
+// Prevents attackers from spamming your phone endpoints and racking up thousands in charges
+const twilioRateLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute window
+  max: 100, // Max 100 requests per minute per IP (generous for legitimate traffic)
+  message: 'Too many requests from this IP, please try again later.',
+  standardHeaders: true, // Return rate limit info in `RateLimit-*` headers
+  legacyHeaders: false, // Disable `X-RateLimit-*` headers
+  handler: (req, res) => {
+    console.warn(`[Rate Limit] Blocked IP ${req.ip} from ${req.path}`);
+    res.status(429).json({
+      error: 'Too many requests',
+      retryAfter: Math.ceil(req.rateLimit.resetTime / 1000)
+    });
+  }
+});
+
+// Stricter rate limit for voice webhooks (most expensive endpoint)
+const strictVoiceRateLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // 1 minute window
+  max: 30, // Max 30 voice calls per minute per IP
+  message: 'Too many call requests from this IP.',
+  skipSuccessfulRequests: false,
+  handler: (req, res) => {
+    console.error(`[Rate Limit CRITICAL] Voice endpoint spam from IP ${req.ip}`);
+    res.status(429).send('<?xml version="1.0" encoding="UTF-8"?><Response><Say>Too many requests. Please try again later.</Say><Hangup/></Response>');
+  }
+});
 
 // Middleware
 app.use(express.json());
@@ -118,12 +153,13 @@ app.get('/test-square', async (req, res) => {
   }
 });
 
-// Mount routes
-app.use('/twilio', voiceRoutes);
+// Mount routes with rate limiting
+// CRITICAL: Apply strict rate limiting to Twilio routes to prevent bill shock
+app.use('/twilio', strictVoiceRateLimiter, voiceRoutes);
 app.use('/admin', adminRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/calls', callsRoutes);
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', twilioRateLimiter, authRoutes); // Protect auth endpoints from brute force
 app.use('/api/tenants', tenantsRoutes);
 app.use('/api/setup', setupRoutes);
 
