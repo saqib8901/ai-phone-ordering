@@ -155,7 +155,9 @@ app.get('/test-square', async (req, res) => {
 
 // Mount routes with rate limiting
 // CRITICAL: Apply strict rate limiting to Twilio routes to prevent bill shock
-app.use('/twilio', strictVoiceRateLimiter, voiceRoutes);
+// CRITICAL: IP allowlist ensures only Twilio can call webhooks (prevents bot farm attacks)
+const { twilioIpAllowlist } = require('./src/middleware/twilio-ip-allowlist');
+app.use('/twilio', twilioIpAllowlist, strictVoiceRateLimiter, voiceRoutes);
 app.use('/admin', adminRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/calls', callsRoutes);
