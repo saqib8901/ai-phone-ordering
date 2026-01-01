@@ -73,17 +73,125 @@ router.post('/login', async (req, res) => {
 });
 
 /**
+ * POST /api/auth/signup
+ * Public signup - Creates new tenant + owner user
+ */
+router.post('/signup', async (req, res) => {
+  try {
+    const {
+      email,
+      password,
+      fullName,
+      businessName,
+      businessType = 'restaurant',
+      phoneNumber
+    } = req.body;
+
+    // Validate required fields
+    if (!email || !password || !fullName || !businessName || !phoneNumber) {
+      return res.status(400).json({
+        success: false,
+        error: 'Email, password, full name, business name, and phone number are required'
+      });
+    }
+
+    // Check if user already exists
+    const existingUser = dbMulti.getUserByEmail(email);
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        error: 'User with this email already exists'
+      });
+    }
+
+    // Create tenant (business)
+    const tenantId = dbMulti.createTenant({
+      businessName,
+      businessType,
+      phoneNumber,
+      email,
+      twilioPhoneNumber: null, // Will be assigned later by admin
+      status: 'pending' // Requires admin approval
+    });
+
+    // Create owner user for this tenant
+    const userId = await dbMulti.createUser({
+      tenantId,
+      email,
+      password,
+      fullName,
+      role: 'owner' // Owner role for business creator
+    });
+
+    // Log signup activity
+    dbMulti.logActivity({
+      tenantId,
+      userId,
+      action: 'signup',
+      ipAddress: req.ip,
+      details: `New business signup: ${businessName}`
+    });
+
+    // Generate JWT token
+    const user = dbMulti.getUserById(userId);
+    const token = generateToken(user);
+
+    res.status(201).json({
+      success: true,
+      message: 'Account created successfully. Pending admin approval.',
+      token,
+      user: {
+        id: userId,
+        email,
+        fullName,
+        role: 'owner',
+        tenantId,
+        tenant: {
+          id: tenantId,
+          businessName,
+          businessType,
+          status: 'pending'
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('[Auth] Signup error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
  * POST /api/auth/register
  * Register new user (admin only for creating tenant users)
  */
-router.post('/register', async (req, res) => {
+router.post('/register', requireAuth, async (req, res) => {
   try {
+    // Only admins or owners can create users
+    if (req.user.role !== 'admin' && req.user.role !== 'owner') {
+      return res.status(403).json({
+        success: false,
+        error: 'Insufficient permissions'
+      });
+    }
+
     const { tenantId, email, password, fullName, role = 'user' } = req.body;
 
     if (!email || !password || !fullName) {
       return res.status(400).json({
         success: false,
         error: 'Email, password, and full name required'
+      });
+    }
+
+    // If not admin, can only create users for their own tenant
+    if (req.user.role !== 'admin' && tenantId !== req.user.tenantId) {
+      return res.status(403).json({
+        success: false,
+        error: 'Can only create users for your own business'
       });
     }
 
