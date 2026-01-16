@@ -10,7 +10,8 @@
     "test": "jest --coverage",
     "test:watch": "jest --watch",
     "lint": "eslint src/**/*.js",
-    "force-demo": "node scripts/force-create-demo-users.js"
+    "force-demo": "node scripts/force-create-demo-users.js",
+    "setup-posh-dental": "node scripts/setup-posh-dental.js"
   },
   "keywords": [
     "ai",
@@ -33,6 +34,7 @@
     "express-rate-limit": "^8.2.1",
     "jsonwebtoken": "^9.0.3",
     "multer": "^1.4.5-lts.1",
+    "nodemailer": "^7.0.12",
     "openai": "^6.8.1",
     "twilio": "^5.10.4",
     "ws": "^8.18.0",

@@ -154,6 +154,35 @@ CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 
 -- ============================================
+-- APPOINTMENT REQUESTS (Multi-Tenant - Dental)
+-- ============================================
+
+-- Appointment requests (email-based workflow for dental practices)
+CREATE TABLE IF NOT EXISTS appointment_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL,
+  call_sid TEXT,
+  patient_name TEXT NOT NULL,
+  patient_phone TEXT NOT NULL,
+  service_type TEXT NOT NULL,
+  preferred_date TEXT,
+  preferred_time TEXT,
+  is_emergency INTEGER DEFAULT 0,
+  is_new_patient INTEGER DEFAULT 1,
+  additional_notes TEXT,
+  status TEXT DEFAULT 'pending', -- pending, confirmed, cancelled
+  email_sent INTEGER DEFAULT 0,
+  email_sent_at INTEGER,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  FOREIGN KEY (call_sid) REFERENCES call_logs(call_sid) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_appointment_requests_tenant ON appointment_requests(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_appointment_requests_status ON appointment_requests(status);
+CREATE INDEX IF NOT EXISTS idx_appointment_requests_created ON appointment_requests(created_at);
+
+-- ============================================
 -- SYSTEM SETTINGS (Multi-Tenant)
 -- ============================================
 

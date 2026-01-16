@@ -20,6 +20,17 @@ function newSession() {
       deliveryAddress: null,
       done: false
     },
+    appointmentFlow: {
+      patientName: null,
+      patientPhone: null,
+      serviceType: null,
+      preferredDate: null,
+      preferredTime: null,
+      isEmergency: false,
+      isNewPatient: true,
+      additionalNotes: null,
+      done: false
+    },
     langKey: DEFAULT_LANG_KEY,
     languageConfirmed: false,
     greetedReturning: false,

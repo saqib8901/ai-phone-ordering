@@ -81,11 +81,35 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
   );
 
+  -- Appointment requests (for dental practices)
+  CREATE TABLE IF NOT EXISTS appointment_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL,
+    call_sid TEXT,
+    patient_name TEXT NOT NULL,
+    patient_phone TEXT NOT NULL,
+    service_type TEXT NOT NULL,
+    preferred_date TEXT,
+    preferred_time TEXT,
+    is_emergency INTEGER DEFAULT 0,
+    is_new_patient INTEGER DEFAULT 1,
+    additional_notes TEXT,
+    status TEXT DEFAULT 'pending',
+    email_sent INTEGER DEFAULT 0,
+    email_sent_at INTEGER,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+    FOREIGN KEY (call_sid) REFERENCES call_logs(call_sid) ON DELETE SET NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
   CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_activity_tenant ON activity_log(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_activity_user ON activity_log(user_id);
   CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_log(created_at);
+  CREATE INDEX IF NOT EXISTS idx_appointment_requests_tenant ON appointment_requests(tenant_id);
+  CREATE INDEX IF NOT EXISTS idx_appointment_requests_status ON appointment_requests(status);
+  CREATE INDEX IF NOT EXISTS idx_appointment_requests_created ON appointment_requests(created_at);
 `);
 
 // Add tenant_id column to existing tables (migration)
@@ -605,6 +629,106 @@ function getAllActivity() {
   return stmts.getAllActivity.all();
 }
 
+// ============================================
+// APPOINTMENT REQUEST FUNCTIONS (Dental)
+// ============================================
+
+/**
+ * Create an appointment request
+ * @param {Object} appointmentData - Appointment details
+ * @returns {number} Appointment request ID
+ */
+function createAppointmentRequest(appointmentData) {
+  const stmt = db.prepare(`
+    INSERT INTO appointment_requests (
+      tenant_id, call_sid, patient_name, patient_phone,
+      service_type, preferred_date, preferred_time,
+      is_emergency, is_new_patient, additional_notes,
+      status, email_sent, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const result = stmt.run(
+    appointmentData.tenantId,
+    appointmentData.callSid || null,
+    appointmentData.patientName,
+    appointmentData.patientPhone,
+    appointmentData.serviceType,
+    appointmentData.preferredDate || null,
+    appointmentData.preferredTime || null,
+    appointmentData.isEmergency ? 1 : 0,
+    appointmentData.isNewPatient ? 1 : 0,
+    appointmentData.additionalNotes || null,
+    'pending',
+    0,
+    Date.now()
+  );
+
+  logActivity({
+    tenantId: appointmentData.tenantId,
+    action: 'appointment_request_created',
+    resourceType: 'appointment_request',
+    resourceId: result.lastInsertRowid
+  });
+
+  return result.lastInsertRowid;
+}
+
+/**
+ * Update appointment email sent status
+ * @param {number} appointmentId - Appointment ID
+ */
+function updateAppointmentEmailSent(appointmentId) {
+  const stmt = db.prepare(`
+    UPDATE appointment_requests
+    SET email_sent = 1, email_sent_at = ?
+    WHERE id = ?
+  `);
+  stmt.run(Date.now(), appointmentId);
+}
+
+/**
+ * Get appointment requests by tenant
+ * @param {number} tenantId - Tenant ID
+ * @returns {Array<Object>} Appointment requests
+ */
+function getAppointmentRequestsByTenant(tenantId) {
+  const stmt = db.prepare(`
+    SELECT * FROM appointment_requests
+    WHERE tenant_id = ?
+    ORDER BY created_at DESC
+    LIMIT 100
+  `);
+  return stmt.all(tenantId);
+}
+
+/**
+ * Get appointment request by ID
+ * @param {number} id - Appointment request ID
+ * @returns {Object|null} Appointment request or null
+ */
+function getAppointmentRequestById(id) {
+  const stmt = db.prepare(`
+    SELECT * FROM appointment_requests
+    WHERE id = ?
+  `);
+  return stmt.get(id) || null;
+}
+
+/**
+ * Update appointment request status
+ * @param {number} id - Appointment request ID
+ * @param {string} status - New status (pending, confirmed, cancelled)
+ */
+function updateAppointmentStatus(id, status) {
+  const stmt = db.prepare(`
+    UPDATE appointment_requests
+    SET status = ?
+    WHERE id = ?
+  `);
+  stmt.run(status, id);
+}
+
 module.exports = {
   db,
   // Tenant operations
@@ -629,6 +753,12 @@ module.exports = {
   logActivity,
   getActivityByTenant,
   getAllActivity,
+  // Appointment requests
+  createAppointmentRequest,
+  updateAppointmentEmailSent,
+  getAppointmentRequestsByTenant,
+  getAppointmentRequestById,
+  updateAppointmentStatus,
   // Call logs (multi-tenant queries)
   getCallLogsByTenant: (tenantId) => {
     const stmt = db.prepare(`

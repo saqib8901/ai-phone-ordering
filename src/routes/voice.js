@@ -24,6 +24,9 @@ const { openaiBreaker, elevenLabsBreaker } = require('../lib/circuit-breaker');
 const { MetricsCollector } = require('../lib/metrics');
 const { OrderModificationHandler } = require('../lib/order-modification');
 
+// Email service for appointment notifications
+const emailService = require('../services/email');
+
 const FAST_ROUTER_ENABLED = process.env.FAST_ROUTER_ENABLED === 'true';
 
 // Optional Twilio webhook validation
@@ -80,6 +83,109 @@ async function finalizeOrderAndHangup({ twiml, session, callSid, pathLabel, log,
   log(logPayload);
 
   clearSession(callSid);
+}
+
+/**
+ * Finalize appointment and hang up (for dental practices)
+ */
+async function finalizeAppointmentAndHangup({ twiml, session, callSid, pathLabel, log }) {
+  const { appointmentFlow, tenantId, tenantSettings } = session;
+  const dbMulti = require('../lib/database-multitenant');
+
+  try {
+    // Save appointment request to database
+    const appointmentId = dbMulti.createAppointmentRequest({
+      tenantId,
+      callSid,
+      patientName: appointmentFlow.patientName,
+      patientPhone: appointmentFlow.patientPhone,
+      serviceType: appointmentFlow.serviceType,
+      preferredDate: appointmentFlow.preferredDate,
+      preferredTime: appointmentFlow.preferredTime,
+      isEmergency: appointmentFlow.isEmergency || false,
+      isNewPatient: appointmentFlow.isNewPatient !== false, // Default to true
+      additionalNotes: appointmentFlow.additionalNotes
+    });
+
+    console.log(`[Appointment] Created appointment request ${appointmentId} for tenant ${tenantId}`);
+    log.push({ point: 'appointment_request_created', appointmentId });
+
+    // Send email notification to dentist
+    const notificationEmail = tenantSettings?.settings_json
+      ? JSON.parse(tenantSettings.settings_json).notificationEmail
+      : tenantSettings?.email || 'Drnajlanajeeb@gmail.com';
+
+    const emailResult = await emailService.sendAppointmentNotification({
+      to: notificationEmail,
+      patientName: appointmentFlow.patientName,
+      patientPhone: appointmentFlow.patientPhone,
+      serviceType: appointmentFlow.serviceType,
+      preferredDate: appointmentFlow.preferredDate || null,
+      preferredTime: appointmentFlow.preferredTime || null,
+      isEmergency: appointmentFlow.isEmergency,
+      additionalNotes: appointmentFlow.additionalNotes || ''
+    });
+
+    if (emailResult.success) {
+      dbMulti.updateAppointmentEmailSent(appointmentId);
+      console.log(`[Appointment] Email sent successfully to ${notificationEmail}`);
+      log.push({ point: 'email_sent', messageId: emailResult.messageId });
+    } else {
+      console.error(`[Appointment] Email failed:`, emailResult.error);
+      log.push({ point: 'email_failed', error: emailResult.error });
+    }
+
+    // Confirmation message to caller
+    const confirmationMessage = appointmentFlow.isEmergency
+      ? `Thank you ${appointmentFlow.patientName}. We've received your emergency request and Dr. Najeeb's office will call you back immediately at ${appointmentFlow.patientPhone} to schedule your same-day appointment. If you need immediate assistance, you can also call us directly at 516-265-7300.`
+      : `Perfect! I've sent your appointment request to Dr. Najeeb's office. They'll call you back shortly at ${appointmentFlow.patientPhone} to confirm your ${appointmentFlow.serviceType} appointment. ${appointmentFlow.isNewPatient !== false ? "Don't forget to bring your photo ID and insurance card, and enjoy your 30% new patient discount!" : ""} Have a great day!`;
+
+    await sayWithElevenLabs(twiml, confirmationMessage, { session, callSid });
+    session.messages.push({ role: 'assistant', content: confirmationMessage });
+
+    // Log final message
+    callLogger.logMessage(callSid, 'assistant', confirmationMessage);
+
+    // Mark as complete
+    session.appointmentFlow.done = true;
+
+    // End call logging with success status
+    callLogger.endCall(callSid, appointmentFlow.isEmergency ? 'emergency_appointment_requested' : 'appointment_requested', appointmentFlow, false, null);
+    stateMachine.cleanup(callSid);
+
+    twiml.hangup();
+
+    log.push({
+      path: pathLabel,
+      appointmentId,
+      status: 'success'
+    });
+
+    clearSession(callSid);
+
+  } catch (error) {
+    console.error('[Appointment] Error:', error);
+    log.push({ point: 'appointment_request_failed', error: error.message });
+
+    const errorMessage = "I apologize, but I'm having trouble processing your request right now. Please call our office directly at 516-265-7300, and our team will be happy to help you schedule your appointment.";
+
+    await sayWithElevenLabs(twiml, errorMessage, { session, callSid });
+    session.messages.push({ role: 'assistant', content: errorMessage });
+
+    callLogger.logMessage(callSid, 'assistant', errorMessage);
+    callLogger.endCall(callSid, 'appointment_request_failed', null, false, error.message);
+    stateMachine.cleanup(callSid);
+
+    twiml.hangup();
+
+    log.push({
+      path: pathLabel,
+      status: 'failed',
+      error: error.message
+    });
+
+    clearSession(callSid);
+  }
 }
 
 /**
