@@ -163,6 +163,7 @@ app.use('/api/menu', menuRoutes);
 app.use('/api/calls', callsRoutes);
 app.use('/api/auth', twilioRateLimiter, authRoutes); // Protect auth endpoints from brute force
 app.use('/api/tenants', tenantsRoutes);
+app.use('/api/appointments', require('./src/routes/appointments'));
 app.use('/api/setup', setupRoutes);
 
 // Training API routes (for few-shot learning)
