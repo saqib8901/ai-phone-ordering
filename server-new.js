@@ -224,6 +224,16 @@ console.log('OpenAI timeout (ms):', process.env.OPENAI_TIMEOUT_MS || '2500');
 console.log('Few-shot learning:', fewShotService.isEnabled() ? `ENABLED (${fewShotService.examples.high_quality_examples.length} examples)` : 'DISABLED');
 console.log('================================');
 
+// JWT Secret Warning
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'CHANGE_THIS_IN_PRODUCTION') {
+  console.warn('⚠️  WARNING: JWT_SECRET not set or using default!');
+  console.warn('⚠️  Set JWT_SECRET environment variable on Render');
+  console.warn('⚠️  Generate with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+  console.warn('⚠️  This is a SECURITY RISK in production!');
+} else {
+  console.log('✅ JWT_SECRET properly configured');
+}
+
 const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
@@ -234,12 +244,23 @@ wsService.initialize(server);
 // Initialize demo data on startup (for production dashboard testing)
 (async () => {
   try {
+    console.log('[Startup] Initializing demo data...');
+
     const { createDemoUsers } = require('./scripts/create-demo-users');
     const { createDemoCalls } = require('./scripts/create-demo-calls');
+
     await createDemoUsers();
+    console.log('[Startup] ✅ Demo users initialized');
+
     createDemoCalls();
+    console.log('[Startup] ✅ Demo calls initialized');
+
+    console.log('[Startup] ✅ All demo data ready');
   } catch (err) {
-    console.error('[Startup] Failed to create demo data:', err.message);
+    console.error('[Startup] CRITICAL: Failed to create demo data:', err);
+    console.error('[Startup] Error details:', err.message);
+    console.error('[Startup] Stack trace:', err.stack);
+    console.error('[Startup] ⚠️  Login may not work if demo users failed to create!');
     // Don't crash the server if demo data creation fails
   }
 })();

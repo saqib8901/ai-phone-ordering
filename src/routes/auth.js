@@ -4,6 +4,7 @@ const router = express.Router();
 const dbMulti = require('../lib/database-multitenant');
 const { generateToken } = require('../lib/jwt');
 const { requireAuth } = require('../middleware/auth');
+const db = require('../lib/database');
 
 /**
  * POST /api/auth/login
@@ -23,6 +24,18 @@ router.post('/login', async (req, res) => {
     const user = await dbMulti.verifyUser(email, password);
 
     if (!user) {
+      // Add diagnostic logging to understand why login failed
+      const userExists = dbMulti.getUserByEmail(email);
+      if (userExists) {
+        console.error('[Auth] Login failed: Password incorrect or user inactive', {
+          email,
+          status: userExists.status,
+          role: userExists.role
+        });
+      } else {
+        console.error('[Auth] Login failed: User not found', { email });
+      }
+
       return res.status(401).json({
         success: false,
         error: 'Invalid email or password'
@@ -68,6 +81,112 @@ router.post('/login', async (req, res) => {
     res.status(500).json({
       success: false,
       error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/auth/debug
+ * Debug endpoint to check system health (TEMPORARY - remove after fixing)
+ */
+router.get('/debug', (req, res) => {
+  try {
+    const adminExists = dbMulti.getUserByEmail('admin@demo.com');
+    const businessExists = dbMulti.getUserByEmail('business@demo.com');
+
+    // Get database counts
+    const usersCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count;
+    const tenantsCount = db.prepare('SELECT COUNT(*) as count FROM tenants').get().count;
+
+    res.json({
+      success: true,
+      jwt: {
+        configured: !!process.env.JWT_SECRET,
+        secret: process.env.JWT_SECRET ? 'SET (hidden)' : 'USING DEFAULT - INSECURE!',
+        expiresIn: process.env.JWT_EXPIRES_IN || '24h'
+      },
+      demoUsers: {
+        adminExists: !!adminExists,
+        businessExists: !!businessExists,
+        adminStatus: adminExists ? adminExists.status : null,
+        businessStatus: businessExists ? businessExists.status : null
+      },
+      database: {
+        usersCount,
+        tenantsCount
+      },
+      environment: {
+        nodeEnv: process.env.NODE_ENV || 'development',
+        twilioValidate: process.env.TWILIO_VALIDATE === 'true',
+        twilioIpAllowlist: process.env.TWILIO_IP_ALLOWLIST === 'true'
+      }
+    });
+  } catch (error) {
+    console.error('[Auth] Debug endpoint error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
+ * POST /api/auth/test-login
+ * Test login endpoint with detailed diagnostics (TEMPORARY)
+ */
+router.post('/test-login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    console.log('[Test Login] Attempting login for:', email);
+
+    // Check if user exists
+    const userExists = dbMulti.getUserByEmail(email);
+    console.log('[Test Login] User exists:', !!userExists);
+    if (userExists) {
+      console.log('[Test Login] User status:', userExists.status);
+      console.log('[Test Login] User role:', userExists.role);
+      console.log('[Test Login] User tenant_id:', userExists.tenant_id);
+    }
+
+    // Try to verify
+    const user = await dbMulti.verifyUser(email, password);
+    console.log('[Test Login] Verification result:', !!user);
+
+    if (user) {
+      const token = generateToken(user);
+      res.json({
+        success: true,
+        message: 'Login test successful ✅',
+        user: {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+          tenantId: user.tenant_id
+        },
+        token
+      });
+    } else {
+      res.status(401).json({
+        success: false,
+        message: 'Login test failed ❌',
+        diagnostics: {
+          userExists: !!userExists,
+          userStatus: userExists ? userExists.status : null,
+          userRole: userExists ? userExists.role : null,
+          possibleIssues: [
+            !userExists ? 'User does not exist in database' : null,
+            userExists && userExists.status !== 'active' ? 'User status is not active' : null,
+            userExists && userExists.status === 'active' ? 'Password incorrect or bcrypt verification failed' : null
+          ].filter(Boolean)
+        }
+      });
+    }
+  } catch (error) {
+    console.error('[Test Login] Error:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
     });
   }
 });
@@ -133,7 +252,19 @@ router.post('/signup', async (req, res) => {
     });
 
     // Generate JWT token
+    // Wait briefly for DB commit to complete (SQLite WAL mode)
+    await new Promise(resolve => setTimeout(resolve, 50));
+
     const user = dbMulti.getUserById(userId);
+
+    if (!user) {
+      console.error('[Auth] Signup: User not found after creation. UserId:', userId);
+      return res.status(500).json({
+        success: false,
+        error: 'Account created but login failed. Please try logging in manually with your email and password.'
+      });
+    }
+
     const token = generateToken(user);
 
     res.status(201).json({

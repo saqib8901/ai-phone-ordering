@@ -9,7 +9,8 @@
     "start:old": "node server.js",
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "lint": "eslint src/**/*.js"
+    "lint": "eslint src/**/*.js",
+    "force-demo": "node scripts/force-create-demo-users.js"
   },
   "keywords": [
     "ai",
