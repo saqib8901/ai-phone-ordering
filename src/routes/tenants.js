@@ -292,4 +292,90 @@ router.put('/:id/settings', requireAuth, (req, res) => {
   }
 });
 
+/**
+ * PUT /api/tenants/:id/phone
+ * Update tenant Twilio phone number (owner/admin only)
+ */
+router.put('/:id/phone', requireAuth, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { twilioPhoneNumber } = req.body;
+    const tenantId = parseInt(id);
+
+    // Authorization: User must be owner of this tenant OR admin
+    if (req.user.role !== 'admin' && req.user.tenantId !== tenantId) {
+      return res.status(403).json({
+        success: false,
+        error: 'Insufficient permissions'
+      });
+    }
+
+    if (!twilioPhoneNumber) {
+      return res.status(400).json({
+        success: false,
+        error: 'Twilio phone number is required'
+      });
+    }
+
+    // Validate phone number format (E.164: +1234567890)
+    const phoneRegex = /^\+[1-9]\d{1,14}$/;
+    if (!phoneRegex.test(twilioPhoneNumber)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid phone number format. Use E.164 format (e.g., +15551234567)'
+      });
+    }
+
+    const tenant = dbMulti.getTenant(tenantId);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Check if phone number is already assigned to another tenant
+    const existingTenant = dbMulti.getTenantByPhone(twilioPhoneNumber);
+    if (existingTenant && existingTenant.id !== tenantId) {
+      return res.status(409).json({
+        success: false,
+        error: 'This phone number is already assigned to another business'
+      });
+    }
+
+    // Update tenant with new phone number
+    dbMulti.updateTenant(tenantId, {
+      ...tenant,
+      twilioPhoneNumber
+    });
+
+    // Log activity
+    dbMulti.logActivity({
+      tenantId,
+      userId: req.user.id,
+      action: 'phone_number_updated',
+      resourceType: 'tenant',
+      resourceId: tenantId,
+      details: JSON.stringify({
+        oldNumber: tenant.twilio_phone_number,
+        newNumber: twilioPhoneNumber
+      }),
+      ipAddress: req.ip
+    });
+
+    res.json({
+      success: true,
+      message: 'Phone number updated successfully',
+      twilioPhoneNumber
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Update phone error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
 module.exports = router;

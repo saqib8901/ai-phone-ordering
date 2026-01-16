@@ -422,4 +422,142 @@ router.get('/verify', requireAuth, (req, res) => {
   });
 });
 
+/**
+ * PUT /api/auth/update-email
+ * Update user email
+ */
+router.put('/update-email', requireAuth, async (req, res) => {
+  try {
+    const { newEmail } = req.body;
+
+    if (!newEmail) {
+      return res.status(400).json({
+        success: false,
+        error: 'New email is required'
+      });
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(newEmail)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid email format'
+      });
+    }
+
+    // Check if email already exists
+    const existingUser = dbMulti.getUserByEmail(newEmail);
+    if (existingUser && existingUser.id !== req.user.id) {
+      return res.status(409).json({
+        success: false,
+        error: 'Email already in use'
+      });
+    }
+
+    // Update email in database
+    const db = require('../lib/database');
+    const stmt = db.db.prepare('UPDATE users SET email = ?, updated_at = ? WHERE id = ?');
+    stmt.run(newEmail.toLowerCase(), Date.now(), req.user.id);
+
+    // Log activity
+    dbMulti.logActivity({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      action: 'email_updated',
+      resourceType: 'user',
+      resourceId: req.user.id,
+      ipAddress: req.ip
+    });
+
+    res.json({
+      success: true,
+      message: 'Email updated successfully'
+    });
+
+  } catch (error) {
+    console.error('[Auth] Update email error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * PUT /api/auth/update-password
+ * Update user password
+ */
+router.put('/update-password', requireAuth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        error: 'Current password and new password are required'
+      });
+    }
+
+    // Validate new password strength
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: 'New password must be at least 8 characters long'
+      });
+    }
+
+    // Get current user with password hash
+    const db = require('../lib/database');
+    const user = db.db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: 'User not found'
+      });
+    }
+
+    // Verify current password
+    const bcrypt = require('bcrypt');
+    const validPassword = await bcrypt.compare(currentPassword, user.password_hash);
+
+    if (!validPassword) {
+      return res.status(401).json({
+        success: false,
+        error: 'Current password is incorrect'
+      });
+    }
+
+    // Hash new password
+    const newPasswordHash = await bcrypt.hash(newPassword, 10);
+
+    // Update password in database
+    const stmt = db.db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?');
+    stmt.run(newPasswordHash, Date.now(), req.user.id);
+
+    // Log activity
+    dbMulti.logActivity({
+      tenantId: req.user.tenantId,
+      userId: req.user.id,
+      action: 'password_updated',
+      resourceType: 'user',
+      resourceId: req.user.id,
+      ipAddress: req.ip
+    });
+
+    res.json({
+      success: true,
+      message: 'Password updated successfully'
+    });
+
+  } catch (error) {
+    console.error('[Auth] Update password error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
 module.exports = router;
