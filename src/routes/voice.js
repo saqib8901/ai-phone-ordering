@@ -197,18 +197,41 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const customerPhone = req.body.From;
   const twilioNumber = req.body.To;  // The number the customer called
 
-  // SIMPLIFIED: Direct Posh Dental configuration (bypassing tenant lookup)
-  console.log(`[Voice] Incoming call ${callSid} from ${customerPhone} to ${twilioNumber}`);
+  // CRITICAL: Multi-tenant routing - lookup tenant by Twilio number
+  const dbMulti = require('../lib/database-multitenant');
+  const tenant = dbMulti.getTenantByPhone(twilioNumber);
 
-  // Initialize session with Posh Dental settings
+  if (!tenant) {
+    console.error(`[Voice] No tenant found for number: ${twilioNumber}`);
+    const twiml = new twilio.twiml.VoiceResponse();
+    twiml.say('Sorry, this service is temporarily unavailable.');
+    twiml.hangup();
+    return res.type('text/xml').send(twiml.toString());
+  }
+
+  // Check if tenant is active
+  if (tenant.status !== 'active') {
+    console.warn(`[Voice] Tenant ${tenant.id} (${tenant.business_name}) is ${tenant.status}`);
+    const twiml = new twilio.twiml.VoiceResponse();
+    twiml.say('This service is currently unavailable. Please try again later.');
+    twiml.hangup();
+    return res.type('text/xml').send(twiml.toString());
+  }
+
+  console.log(`[Voice] Call ${callSid} routed to tenant ${tenant.id} (${tenant.business_name})`);
+
+  // Get tenant-specific settings
+  const tenantSettings = dbMulti.getTenantSettings(tenant.id);
+
+  // Initialize session with tenant context
   const session = getSession(callSid);
-  session.tenantId = 2; // Posh Dental tenant ID (will be created if not exists)
-  session.tenantName = 'Posh Dental';
-  session.tenantSettings = {
-    businessType: 'dental',
-    notificationEmail: 'saqibshams8@gmail.com',
-    language: 'en'
-  };
+  session.tenantId = tenant.id;
+  session.tenantName = tenant.business_name;
+  session.tenantSettings = tenantSettings;
+
+  // Load tenant-specific menu
+  const menuItems = dbMulti.getMenuItems(tenant.id);
+  session.menu = menuItems;
 
   // NEW: Initialize conversation state machine
   if (!session.convStateMachine) {
@@ -220,31 +243,25 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   MetricsCollector.recordCallStart(callSid, customerPhone);
 
   // Initialize call tracking with tenant_id
-  callLogger.startCall(callSid, customerPhone, 2); // Posh Dental tenant ID
+  callLogger.startCall(callSid, customerPhone, tenant.id);
   stateMachine.initialize(callSid, false);
 
   const twiml = new twilio.twiml.VoiceResponse();
 
-  // Check if this is Posh Dental
-  const isPoshDental = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
-
+  // IMPORTANT: For initial greeting, use English but allow multi-language recognition
+  // This allows users to respond in English, Spanish, or Chinese
   const gather = twiml.gather({
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
     timeout: 5,
-    language: 'en-US',
+    language: 'en-US',  // Primary language
     speechTimeout: 'auto',
     bargeIn: true,
-    hints: isPoshDental
-      ? 'appointment, cleaning, dental, dentist, emergency, toothache, Invisalign'
-      : 'English, Spanish, Chinese, español, 中文, inglés'
+    hints: 'English, Spanish, Chinese, español, 中文, inglés'  // Help recognize language names
   });
 
-  // Use Posh Dental greeting or restaurant greeting
-  const greeting = isPoshDental
-    ? "Thank you for calling Posh Dental. This is Sarah, how may I help you today?"
-    : `${pick(H.openers)} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
+  const greeting = `${pick(H.openers)} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
 
   await sayWithElevenLabs(
     gather,
@@ -373,21 +390,12 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // }
 
   // === Initial language selection ===
-  const isPoshDentalCheck = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
-
   if (!session.languageConfirmed) {
-    // For Posh Dental, skip language selection and default to English
-    if (isPoshDentalCheck) {
-      session.langKey = 'en';
-      session.languageConfirmed = true;
-      convSM.transition('FREE_CONVERSATION', { lang: 'en' });
-      // Continue to OpenAI processing - don't return here
-    } else {
-      const detected = detectLanguageKey(speech);
+    const detected = detectLanguageKey(speech);
 
-      if (detected && LANGUAGE_OPTIONS[detected]) {
-        session.langKey = detected;
-        session.languageConfirmed = true;
+    if (detected && LANGUAGE_OPTIONS[detected]) {
+      session.langKey = detected;
+      session.languageConfirmed = true;
 
       // NEW: Start in FREE_CONVERSATION for hybrid AI, or ORDER_TAKING for restaurant-only mode
       const PHONE_LINE_TYPE = process.env.PHONE_LINE_TYPE || 'restaurant';
@@ -455,7 +463,6 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       log({ path: 'ask_language_again' });
       return res.type('text/xml').send(twiml.toString());
-      }
     }
   }
 
@@ -500,9 +507,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // === Check cache first (SKIP FOR DENTAL) ===
-  const isPoshDentalCache = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
-  const cached = !isPoshDentalCache ? getCachedResponse(speech, session.langKey) : null;
+  // === Check cache first ===
+  const cached = getCachedResponse(speech, session.langKey);
   if (cached) {
     MetricsCollector.recordCacheHit(callSid, true);
 
@@ -662,10 +668,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Get conversation context for slot-aware prompting
   const conversationContext = convSM.getConversationContext();
 
-  // NEW: Detect order intent for hybrid AI mode (SKIP FOR DENTAL)
-  const isPoshDental = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
-
-  if (convSM.currentState.name === 'FREE_CONVERSATION' && !isPoshDental) {
+  // NEW: Detect order intent for hybrid AI mode
+  if (convSM.currentState.name === 'FREE_CONVERSATION') {
     const intentDetection = convSM.detectOrderIntent(speech, session.order);
 
     if (intentDetection.intent === 'order' && intentDetection.confidence === 'high') {
@@ -779,10 +783,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       session.conversationContext.generalTopicsDiscussed.push(topicCategory);
     }
 
-    // Cache general conversation responses (SKIP FOR DENTAL)
-    if (!isPoshDental) {
-      setCachedResponse(speech, { reply, mode: 'general', topicCategory }, session.langKey);
-    }
+    // Cache general conversation responses
+    setCachedResponse(speech, { reply, mode: 'general', topicCategory }, session.langKey);
 
   } else if (mode === 'order' || mode === 'mixed') {
     // Order or mixed mode - update order object
@@ -802,16 +804,14 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       convSM.completeSlot('address', order.deliveryAddress);
     }
 
-    // Track mode transition (SKIP FOR DENTAL)
-    if (mode === 'order' && convSM.currentState.name === 'FREE_CONVERSATION' && !isPoshDental) {
+    // Track mode transition
+    if (mode === 'order' && convSM.currentState.name === 'FREE_CONVERSATION') {
       convSM.transition('ORDER_TAKING', { trigger: 'order_intent_detected' });
       convSM.setConversationMode('order');
     }
 
-    // Cache successful response (SKIP FOR DENTAL)
-    if (!isPoshDental) {
-      setCachedResponse(speech, { reply, order, mode }, session.langKey);
-    }
+    // Cache successful response
+    setCachedResponse(speech, { reply, order, mode }, session.langKey);
   }
 
   // Check if done (only applicable for order/mixed modes)
@@ -864,9 +864,6 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     // Track this for context
     session.conversationContext.needsFollowUp = false; // We just asked
   }
-
-  // Add natural thinking pause before responding (1 second)
-  await new Promise(resolve => setTimeout(resolve, 1000));
 
   await sayWithElevenLabs(gather, finalReply, { session, callSid });
 
