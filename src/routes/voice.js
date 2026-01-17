@@ -220,7 +220,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   MetricsCollector.recordCallStart(callSid, customerPhone);
 
   // Initialize call tracking with tenant_id
-  callLogger.startCall(callSid, customerPhone, tenant.id);
+  callLogger.startCall(callSid, customerPhone, 2); // Posh Dental tenant ID
   stateMachine.initialize(callSid, false);
 
   const twiml = new twilio.twiml.VoiceResponse();
