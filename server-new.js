@@ -29,6 +29,10 @@ const setupRoutes = require('./src/routes/setup');
 // Create Express app
 const app = express();
 
+// Trust proxy - Required for Render/Heroku/production behind reverse proxy
+// This allows Express to correctly read X-Forwarded-For headers for rate limiting
+app.set('trust proxy', true);
+
 // CORS Configuration - Allow Lovable and localhost
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
