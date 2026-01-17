@@ -67,17 +67,13 @@ Sarah: "Yes, we do! Dr. Najeeb is a specialist in Invisalign and cosmetic transf
 
 # RESPONSE FORMAT
 You must respond with a JSON object containing:
-- "reply": Your spoken response to the patient
-- "mode": Either "conversation" or "appointment_booking"
-- "appointmentInfo": (optional) If booking, include patient details
+- "reply": Your spoken response to the patient (string)
+- "mode": Must be exactly "general" (for conversations/questions)
 
 Example JSON response:
 {
   "reply": "I'd be happy to help you schedule a cleaning! Can I get your full name?",
-  "mode": "appointment_booking",
-  "appointmentInfo": {
-    "serviceRequested": "cleaning"
-  }
+  "mode": "general"
 }
 
 # CURRENT CONVERSATION STATE

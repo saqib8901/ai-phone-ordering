@@ -844,6 +844,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     session.conversationContext.needsFollowUp = false; // We just asked
   }
 
+  // Add 5-second delay before responding (user requested)
+  await new Promise(resolve => setTimeout(resolve, 5000));
+
   await sayWithElevenLabs(gather, finalReply, { session, callSid });
 
   session.messages.push({ role: 'assistant', content: finalReply });
