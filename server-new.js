@@ -31,7 +31,8 @@ const app = express();
 
 // Trust proxy - Required for Render/Heroku/production behind reverse proxy
 // This allows Express to correctly read X-Forwarded-For headers for rate limiting
-app.set('trust proxy', true);
+// Use 1 to trust only the first proxy (Render's load balancer)
+app.set('trust proxy', 1);
 
 // CORS Configuration - Allow Lovable and localhost
 const cors = require('cors');
