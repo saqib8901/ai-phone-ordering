@@ -197,41 +197,18 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const customerPhone = req.body.From;
   const twilioNumber = req.body.To;  // The number the customer called
 
-  // CRITICAL: Multi-tenant routing - lookup tenant by Twilio number
-  const dbMulti = require('../lib/database-multitenant');
-  const tenant = dbMulti.getTenantByPhone(twilioNumber);
+  // SIMPLIFIED: Direct Posh Dental configuration (bypassing tenant lookup)
+  console.log(`[Voice] Incoming call ${callSid} from ${customerPhone} to ${twilioNumber}`);
 
-  if (!tenant) {
-    console.error(`[Voice] No tenant found for number: ${twilioNumber}`);
-    const twiml = new twilio.twiml.VoiceResponse();
-    twiml.say('Sorry, this service is temporarily unavailable.');
-    twiml.hangup();
-    return res.type('text/xml').send(twiml.toString());
-  }
-
-  // Check if tenant is active
-  if (tenant.status !== 'active') {
-    console.warn(`[Voice] Tenant ${tenant.id} (${tenant.business_name}) is ${tenant.status}`);
-    const twiml = new twilio.twiml.VoiceResponse();
-    twiml.say('This service is currently unavailable. Please try again later.');
-    twiml.hangup();
-    return res.type('text/xml').send(twiml.toString());
-  }
-
-  console.log(`[Voice] Call ${callSid} routed to tenant ${tenant.id} (${tenant.business_name})`);
-
-  // Get tenant-specific settings
-  const tenantSettings = dbMulti.getTenantSettings(tenant.id);
-
-  // Initialize session with tenant context
+  // Initialize session with Posh Dental settings
   const session = getSession(callSid);
-  session.tenantId = tenant.id;
-  session.tenantName = tenant.business_name;
-  session.tenantSettings = tenantSettings;
-
-  // Load tenant-specific menu
-  const menuItems = dbMulti.getMenuItems(tenant.id);
-  session.menu = menuItems;
+  session.tenantId = 2; // Posh Dental tenant ID (will be created if not exists)
+  session.tenantName = 'Posh Dental';
+  session.tenantSettings = {
+    businessType: 'dental',
+    notificationEmail: 'Drnajlanajeeb@gmail.com',
+    language: 'en'
+  };
 
   // NEW: Initialize conversation state machine
   if (!session.convStateMachine) {
