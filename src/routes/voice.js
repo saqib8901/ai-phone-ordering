@@ -651,8 +651,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Get conversation context for slot-aware prompting
   const conversationContext = convSM.getConversationContext();
 
-  // NEW: Detect order intent for hybrid AI mode
-  if (convSM.currentState.name === 'FREE_CONVERSATION') {
+  // NEW: Detect order intent for hybrid AI mode (SKIP FOR DENTAL)
+  const isPoshDental = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
+
+  if (convSM.currentState.name === 'FREE_CONVERSATION' && !isPoshDental) {
     const intentDetection = convSM.detectOrderIntent(speech, session.order);
 
     if (intentDetection.intent === 'order' && intentDetection.confidence === 'high') {
@@ -787,8 +789,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       convSM.completeSlot('address', order.deliveryAddress);
     }
 
-    // Track mode transition
-    if (mode === 'order' && convSM.currentState.name === 'FREE_CONVERSATION') {
+    // Track mode transition (SKIP FOR DENTAL)
+    if (mode === 'order' && convSM.currentState.name === 'FREE_CONVERSATION' && !isPoshDental) {
       convSM.transition('ORDER_TAKING', { trigger: 'order_intent_detected' });
       convSM.setConversationMode('order');
     }
