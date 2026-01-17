@@ -10,7 +10,15 @@ const { verifyToken } = require('../lib/jwt');
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
 
+  console.log('[DEBUG Auth] Incoming request:', {
+    path: req.path,
+    method: req.method,
+    hasAuthHeader: !!authHeader,
+    authHeaderPreview: authHeader ? authHeader.substring(0, 20) + '...' : null
+  });
+
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    console.log('[DEBUG Auth] No token provided or invalid format');
     return res.status(401).json({
       success: false,
       error: 'No token provided. Please include Authorization: Bearer <token> header.'
@@ -21,11 +29,19 @@ function requireAuth(req, res, next) {
   const decoded = verifyToken(token);
 
   if (!decoded) {
+    console.log('[DEBUG Auth] Token verification failed');
     return res.status(401).json({
       success: false,
       error: 'Invalid or expired token'
     });
   }
+
+  console.log('[DEBUG Auth] Token verified successfully:', {
+    userId: decoded.id,
+    email: decoded.email,
+    role: decoded.role,
+    tenantId: decoded.tenantId
+  });
 
   // Attach user info to request for use in route handlers
   req.user = decoded;
