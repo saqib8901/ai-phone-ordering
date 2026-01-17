@@ -500,8 +500,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // === Check cache first ===
-  const cached = getCachedResponse(speech, session.langKey);
+  // === Check cache first (SKIP FOR DENTAL) ===
+  const isPoshDentalCache = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
+  const cached = !isPoshDentalCache ? getCachedResponse(speech, session.langKey) : null;
   if (cached) {
     MetricsCollector.recordCacheHit(callSid, true);
 
@@ -778,8 +779,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       session.conversationContext.generalTopicsDiscussed.push(topicCategory);
     }
 
-    // Cache general conversation responses
-    setCachedResponse(speech, { reply, mode: 'general', topicCategory }, session.langKey);
+    // Cache general conversation responses (SKIP FOR DENTAL)
+    if (!isPoshDental) {
+      setCachedResponse(speech, { reply, mode: 'general', topicCategory }, session.langKey);
+    }
 
   } else if (mode === 'order' || mode === 'mixed') {
     // Order or mixed mode - update order object
@@ -805,8 +808,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       convSM.setConversationMode('order');
     }
 
-    // Cache successful response
-    setCachedResponse(speech, { reply, order, mode }, session.langKey);
+    // Cache successful response (SKIP FOR DENTAL)
+    if (!isPoshDental) {
+      setCachedResponse(speech, { reply, order, mode }, session.langKey);
+    }
   }
 
   // Check if done (only applicable for order/mixed modes)
@@ -860,8 +865,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     session.conversationContext.needsFollowUp = false; // We just asked
   }
 
-  // Add 5-second delay before responding (user requested)
-  await new Promise(resolve => setTimeout(resolve, 5000));
+  // Add natural thinking pause before responding (1 second)
+  await new Promise(resolve => setTimeout(resolve, 1000));
 
   await sayWithElevenLabs(gather, finalReply, { session, callSid });
 
