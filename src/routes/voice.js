@@ -373,12 +373,21 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // }
 
   // === Initial language selection ===
-  if (!session.languageConfirmed) {
-    const detected = detectLanguageKey(speech);
+  const isPoshDentalCheck = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
 
-    if (detected && LANGUAGE_OPTIONS[detected]) {
-      session.langKey = detected;
+  if (!session.languageConfirmed) {
+    // For Posh Dental, skip language selection and default to English
+    if (isPoshDentalCheck) {
+      session.langKey = 'en';
       session.languageConfirmed = true;
+      convSM.transition('FREE_CONVERSATION', { lang: 'en' });
+      // Continue to OpenAI processing - don't return here
+    } else {
+      const detected = detectLanguageKey(speech);
+
+      if (detected && LANGUAGE_OPTIONS[detected]) {
+        session.langKey = detected;
+        session.languageConfirmed = true;
 
       // NEW: Start in FREE_CONVERSATION for hybrid AI, or ORDER_TAKING for restaurant-only mode
       const PHONE_LINE_TYPE = process.env.PHONE_LINE_TYPE || 'restaurant';
@@ -446,6 +455,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       log({ path: 'ask_language_again' });
       return res.type('text/xml').send(twiml.toString());
+      }
     }
   }
 
