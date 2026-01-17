@@ -225,22 +225,26 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 
   const twiml = new twilio.twiml.VoiceResponse();
 
-  // IMPORTANT: For initial greeting, use English but allow multi-language recognition
-  // This allows users to respond in English, Spanish, or Chinese
+  // Check if this is Posh Dental
+  const isPoshDental = session.tenantName === 'Posh Dental' || session.tenantSettings?.businessType === 'dental';
+
   const gather = twiml.gather({
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
     timeout: 5,
-    language: 'en-US',  // Primary language
+    language: 'en-US',
     speechTimeout: 'auto',
     bargeIn: true,
-    hints: 'English, Spanish, Chinese, español, 中文, inglés'  // Help recognize language names
+    hints: isPoshDental
+      ? 'appointment, cleaning, dental, dentist, emergency, toothache, Invisalign'
+      : 'English, Spanish, Chinese, español, 中文, inglés'
   });
 
-  const greeting = `${pick(
-    H.openers
-  )} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
+  // Use Posh Dental greeting or restaurant greeting
+  const greeting = isPoshDental
+    ? "Thank you for calling Posh Dental. This is Sarah, how may I help you today?"
+    : `${pick(H.openers)} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
 
   await sayWithElevenLabs(
     gather,
