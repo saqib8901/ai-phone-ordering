@@ -11,7 +11,8 @@
     "test:watch": "jest --watch",
     "lint": "eslint src/**/*.js",
     "force-demo": "node scripts/force-create-demo-users.js",
-    "setup-posh-dental": "node scripts/setup-posh-dental.js"
+    "setup-posh-dental": "node scripts/setup-posh-dental.js",
+    "check-status": "node scripts/check-status.js"
   },
   "keywords": [
     "ai",
