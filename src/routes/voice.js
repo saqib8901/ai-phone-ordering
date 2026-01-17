@@ -206,7 +206,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   session.tenantName = 'Posh Dental';
   session.tenantSettings = {
     businessType: 'dental',
-    notificationEmail: 'Drnajlanajeeb@gmail.com',
+    notificationEmail: 'saqibshams8@gmail.com',
     language: 'en'
   };
 
