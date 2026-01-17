@@ -89,10 +89,21 @@ function getSystemPrompt(langName, menuCategories, conversationContext = {}, ses
     session.tenantSettings?.business_type === 'dental'
   );
 
+  // Debug logging
+  console.log('[OpenAI] getSystemPrompt called:', {
+    isDental,
+    tenantName: session?.tenantName,
+    businessType: session?.tenantSettings?.businessType,
+    hasSession: !!session
+  });
+
   // If dental, return specialized dental prompt
   if (isDental) {
+    console.log('[OpenAI] Using Posh Dental Sarah prompt');
     return getPoshDentalPrompt(langName, conversationContext, session);
   }
+
+  console.log('[OpenAI] Using restaurant prompt (not dental)');
 
   const H = require('../lib/hospitality').H;
   const STYLE = process.env.HOSPITALITY_STYLE || 'cheerful';
