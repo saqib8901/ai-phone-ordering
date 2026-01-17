@@ -57,9 +57,11 @@ const corsOptions = {
     // "evil-lovableproject.com.attacker.com" or "lovable.dev.malicious.com"
     const isAllowed = allowedOrigins.some(allowed => origin === allowed);
 
-    // Allow any subdomain of lovableproject.com or lovable.dev (secure regex check)
-    const isLovableSubdomain = /^https?:\/\/[a-z0-9-]+\.lovableproject\.com$/.test(origin) ||
-                               /^https?:\/\/[a-z0-9-]+\.lovable\.dev$/.test(origin);
+    // Allow any subdomain of lovableproject.com, lovable.dev, or lovable.app (secure regex check)
+    // Supports patterns like: project-name.lovable.app, id-preview--uuid.lovable.app
+    const isLovableSubdomain = /^https?:\/\/[\w-]+\.lovableproject\.com$/.test(origin) ||
+                               /^https?:\/\/[\w-]+\.lovable\.dev$/.test(origin) ||
+                               /^https?:\/\/[\w-]+\.lovable\.app$/.test(origin);
 
     if (isAllowed || isLovableSubdomain) {
       return callback(null, true);
