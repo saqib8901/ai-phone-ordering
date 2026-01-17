@@ -52,7 +52,12 @@ function isTwilioIP(ip) {
  * CRITICAL: Prevents bot farms from hitting your Twilio webhooks
  */
 function twilioIpAllowlist(req, res, next) {
-  // Skip in development mode
+  // Skip if explicitly disabled
+  if (process.env.TWILIO_IP_ALLOWLIST === 'false' || process.env.TWILIO_IP_ALLOWLIST === '0') {
+    return next();
+  }
+
+  // Skip in development mode unless explicitly enabled
   if (process.env.NODE_ENV !== 'production' && process.env.TWILIO_IP_ALLOWLIST !== 'true') {
     return next();
   }
@@ -61,6 +66,7 @@ function twilioIpAllowlist(req, res, next) {
 
   if (!isTwilioIP(clientIp)) {
     console.error(`[Twilio IP Allowlist] BLOCKED non-Twilio IP: ${clientIp} trying to access ${req.path}`);
+    console.log('[Twilio IP Allowlist] To disable this check, set TWILIO_IP_ALLOWLIST=false in environment variables');
 
     // Return TwiML error for Twilio endpoints
     if (req.path.startsWith('/twilio')) {
