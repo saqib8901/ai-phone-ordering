@@ -302,13 +302,28 @@ router.put('/:id/phone', requireAuth, (req, res) => {
     const { twilioPhoneNumber } = req.body;
     const tenantId = parseInt(id);
 
+    // Debug logging for authorization troubleshooting
+    console.log('[DEBUG] Phone update authorization check:', {
+      userRole: req.user.role,
+      userTenantId: req.user.tenantId,
+      userTenantIdType: typeof req.user.tenantId,
+      requestTenantId: tenantId,
+      requestTenantIdType: typeof tenantId,
+      isAdmin: req.user.role === 'admin',
+      tenantIdMatch: req.user.tenantId === tenantId,
+      fullUser: req.user
+    });
+
     // Authorization: User must be owner of this tenant OR admin
     if (req.user.role !== 'admin' && req.user.tenantId !== tenantId) {
+      console.log('[DEBUG] Authorization DENIED - 403 returned');
       return res.status(403).json({
         success: false,
         error: 'Insufficient permissions'
       });
     }
+
+    console.log('[DEBUG] Authorization PASSED');
 
     if (!twilioPhoneNumber) {
       return res.status(400).json({
