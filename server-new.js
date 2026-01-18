@@ -10,8 +10,13 @@ const fs = require('fs');
 // Load environment variables
 dotenv.config();
 
-// Run database migrations BEFORE initializing database
-// This ensures new columns exist before prepared statements are created
+// CRITICAL: Initialize base database FIRST to create base tables
+// This must happen before migrations run because migrations add columns to these tables
+require('./src/lib/database');
+console.log('[Server] Base database initialized');
+
+// Run database migrations to add multi-tenant enhancements
+// This ensures new columns/tables exist before database-multitenant prepared statements are created
 try {
   const migration = require('./src/lib/migrations/001_multi_tenant_enhancements');
   migration.run();
@@ -20,9 +25,6 @@ try {
   console.error('[Server] Migration error:', err);
   process.exit(1); // Exit if migration fails
 }
-
-// Initialize database on startup (creates prepared statements)
-require('./src/lib/database');
 
 // Services
 const squareService = require('./src/services/square');

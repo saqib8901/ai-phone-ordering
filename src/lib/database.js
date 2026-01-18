@@ -32,6 +32,7 @@ db.exec(`
     orderData TEXT NOT NULL,
     totalCents INTEGER,
     finishedAt INTEGER NOT NULL,
+    tenant_id INTEGER DEFAULT 1,
     FOREIGN KEY(phone) REFERENCES customers(phone)
   );
 
@@ -56,6 +57,7 @@ db.exec(`
     optional_modifiers TEXT,
     incompatible_with TEXT,
     available INTEGER DEFAULT 1,
+    tenant_id INTEGER DEFAULT 1,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -84,18 +86,25 @@ db.exec(`
     state_history TEXT,
     escalated INTEGER DEFAULT 0,
     escalation_reason TEXT,
+    is_test_call INTEGER DEFAULT 0,
+    agent_template_used TEXT,
+    tenant_id INTEGER DEFAULT 1,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
 
   CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone);
   CREATE INDEX IF NOT EXISTS idx_orders_finishedAt ON orders(finishedAt);
+  CREATE INDEX IF NOT EXISTS idx_orders_tenant ON orders(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_failed_orders_retryCount ON failed_orders(retryCount);
   CREATE INDEX IF NOT EXISTS idx_menu_items_category ON menu_items(category);
   CREATE INDEX IF NOT EXISTS idx_menu_items_available ON menu_items(available);
+  CREATE INDEX IF NOT EXISTS idx_menu_items_tenant ON menu_items(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_call_logs_status ON call_logs(final_status);
   CREATE INDEX IF NOT EXISTS idx_call_logs_confidence ON call_logs(confidence_score);
   CREATE INDEX IF NOT EXISTS idx_call_logs_created ON call_logs(created_at);
+  CREATE INDEX IF NOT EXISTS idx_call_logs_test ON call_logs(is_test_call);
+  CREATE INDEX IF NOT EXISTS idx_call_logs_tenant ON call_logs(tenant_id);
 `);
 
 // Prepared statements
