@@ -10,16 +10,19 @@ const fs = require('fs');
 // Load environment variables
 dotenv.config();
 
-// Initialize database on startup
-require('./src/lib/database');
-
-// Run database migrations
+// Run database migrations BEFORE initializing database
+// This ensures new columns exist before prepared statements are created
 try {
   const migration = require('./src/lib/migrations/001_multi_tenant_enhancements');
   migration.run();
+  console.log('[Server] Database migrations completed successfully');
 } catch (err) {
   console.error('[Server] Migration error:', err);
+  process.exit(1); // Exit if migration fails
 }
+
+// Initialize database on startup (creates prepared statements)
+require('./src/lib/database');
 
 // Services
 const squareService = require('./src/services/square');
@@ -180,6 +183,16 @@ app.use('/api/auth', twilioRateLimiter, authRoutes); // Protect auth endpoints f
 app.use('/api/tenants', tenantsRoutes);
 app.use('/api/appointments', require('./src/routes/appointments'));
 app.use('/api/setup', setupRoutes);
+
+// Multi-tenant platform routes (Phase 2)
+const phoneRequestsRoutes = require('./src/routes/phone-requests');
+const agentTemplatesRoutes = require('./src/routes/agent-templates');
+const testCallsRoutes = require('./src/routes/test-calls');
+const adminNotificationsRoutes = require('./src/routes/admin-notifications');
+app.use('/api', phoneRequestsRoutes);
+app.use('/api', agentTemplatesRoutes);
+app.use('/api', testCallsRoutes);
+app.use('/api', adminNotificationsRoutes);
 
 // Training API routes (for few-shot learning)
 const trainingRoutes = require('./src/routes/training');

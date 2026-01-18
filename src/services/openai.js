@@ -91,28 +91,47 @@ Remember: You're Sarah, representing Posh Dental. Be warm, professional, and hel
  * @returns {string}
  */
 function getSystemPrompt(langName, menuCategories, conversationContext = {}, session = null) {
-  // Check if this is a dental practice tenant (Posh Dental)
-  const isDental = session && (
-    session.tenantName === 'Posh Dental' ||
-    session.tenantSettings?.businessType === 'dental' ||
-    session.tenantSettings?.business_type === 'dental'
-  );
+  // NEW: Multi-tenant agent template system
+  const agentTemplates = require('./agent-templates');
 
-  // Debug logging
+  // Get tenant's selected agent template (defaults to 'general')
+  const templateKey = session?.tenantSettings?.agent_template_key ||
+                     session?.tenant?.agent_template_key ||
+                     'general';
+
+  const template = agentTemplates.getTemplate(templateKey);
+
   console.log('[OpenAI] getSystemPrompt called:', {
-    isDental,
+    templateKey,
+    templateName: template.displayName,
     tenantName: session?.tenantName,
-    businessType: session?.tenantSettings?.businessType,
-    hasSession: !!session
+    hasCustomPrompt: !!(session?.tenantSettings?.agent_custom_prompt)
   });
 
-  // If dental, return specialized dental prompt
-  if (isDental) {
-    console.log('[OpenAI] Using Posh Dental Sarah prompt');
+  // Check if template has custom prompt builder
+  if (template.promptBuilder) {
+    console.log(`[OpenAI] Using custom prompt builder for: ${templateKey}`);
+    let basePrompt = template.promptBuilder(session, menuCategories, conversationContext);
+
+    // Append tenant's custom instructions if provided
+    const customPrompt = session?.tenantSettings?.agent_custom_prompt ||
+                        session?.tenant?.agent_custom_prompt;
+
+    if (customPrompt) {
+      console.log('[OpenAI] Appending custom business instructions');
+      basePrompt += `\n\nCUSTOM BUSINESS INSTRUCTIONS:\n${customPrompt}\n\nRemember to follow these custom instructions while maintaining your core role.`;
+    }
+
+    return basePrompt;
+  }
+
+  // For restaurant and dental templates without custom builders, use existing logic
+  if (templateKey === 'dental') {
+    console.log('[OpenAI] Using dental prompt (getPoshDentalPrompt)');
     return getPoshDentalPrompt(langName, conversationContext, session);
   }
 
-  console.log('[OpenAI] Using restaurant prompt (not dental)');
+  console.log('[OpenAI] Using restaurant prompt (default)');
 
   const H = require('../lib/hospitality').H;
   const STYLE = process.env.HOSPITALITY_STYLE || 'cheerful';

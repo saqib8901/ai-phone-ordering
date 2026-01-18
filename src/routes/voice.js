@@ -69,7 +69,7 @@ async function finalizeOrderAndHangup({ twiml, session, callSid, pathLabel, log,
   callLogger.logMessage(callSid, 'assistant', closingLine);
 
   // End call logging with success status
-  callLogger.endCall(callSid, 'completed', session.order, false, null);
+  callLogger.endCall(callSid, 'completed', session.order, false, null, session);
   stateMachine.cleanup(callSid);
 
   twiml.hangup();
@@ -150,7 +150,7 @@ async function finalizeAppointmentAndHangup({ twiml, session, callSid, pathLabel
     session.appointmentFlow.done = true;
 
     // End call logging with success status
-    callLogger.endCall(callSid, appointmentFlow.isEmergency ? 'emergency_appointment_requested' : 'appointment_requested', appointmentFlow, false, null);
+    callLogger.endCall(callSid, appointmentFlow.isEmergency ? 'emergency_appointment_requested' : 'appointment_requested', appointmentFlow, false, null, session);
     stateMachine.cleanup(callSid);
 
     twiml.hangup();
@@ -173,7 +173,7 @@ async function finalizeAppointmentAndHangup({ twiml, session, callSid, pathLabel
     session.messages.push({ role: 'assistant', content: errorMessage });
 
     callLogger.logMessage(callSid, 'assistant', errorMessage);
-    callLogger.endCall(callSid, 'appointment_request_failed', null, false, error.message);
+    callLogger.endCall(callSid, 'appointment_request_failed', null, false, error.message, session);
     stateMachine.cleanup(callSid);
 
     twiml.hangup();
@@ -196,6 +196,9 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const callSid = req.body.CallSid;
   const customerPhone = req.body.From;
   const twilioNumber = req.body.To;  // The number the customer called
+
+  // NEW: Detect test call flag from query parameter
+  const isTestCall = req.query.test === 'true' || req.body.Custom_isTestCall === 'true';
 
   // CRITICAL: Multi-tenant routing - lookup tenant by Twilio number
   const dbMulti = require('../lib/database-multitenant');
@@ -228,6 +231,12 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   session.tenantId = tenant.id;
   session.tenantName = tenant.business_name;
   session.tenantSettings = tenantSettings;
+
+  // NEW: Set test call flag
+  session.isTestCall = isTestCall;
+  if (isTestCall) {
+    console.log(`[Test Call] ${callSid} - Test mode enabled for tenant ${tenant.id}`);
+  }
 
   // Load tenant-specific menu
   const menuItems = dbMulti.getMenuItems(tenant.id);

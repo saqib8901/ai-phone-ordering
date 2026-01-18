@@ -150,6 +150,109 @@ class EmailService {
       return { success: false, error: error.message };
     }
   }
+
+  // NEW: Send phone request notification to admin
+  async sendPhoneRequestNotification(adminEmail, tenant, requestId) {
+    if (!this.isEnabled) {
+      console.warn('[Email] Cannot send phone request notification - email not configured');
+      return { success: false, error: 'Email not configured' };
+    }
+
+    const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+    const subject = `New Phone Number Request - ${tenant.business_name}`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #3B82F6;">New Phone Number Request</h2>
+        <p>A new business has requested a phone number:</p>
+
+        <div style="background-color: #f3f4f6; padding: 15px; border-radius: 8px; margin: 20px 0;">
+          <p><strong>Business Name:</strong> ${tenant.business_name}</p>
+          <p><strong>Business Type:</strong> ${tenant.business_type}</p>
+          <p><strong>Contact Email:</strong> ${tenant.email || 'Not provided'}</p>
+          <p><strong>Contact Phone:</strong> ${tenant.phone_number || 'Not provided'}</p>
+          <p><strong>Request ID:</strong> #${requestId}</p>
+        </div>
+
+        <p>Please review and approve this request in the admin portal.</p>
+
+        <a href="${baseUrl}/admin/phone-requests/${requestId}"
+           style="display: inline-block; background-color: #3B82F6; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; margin-top: 10px;">
+          Review Request
+        </a>
+
+        <p style="margin-top: 30px; font-size: 12px; color: #6B7280;">
+          This is an automated notification from your AI Phone Receptionist platform.
+        </p>
+      </div>
+    `;
+
+    try {
+      await this.transporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: adminEmail,
+        subject,
+        html
+      });
+      console.log(`[Email] Phone request notification sent to ${adminEmail}`);
+      return { success: true };
+    } catch (error) {
+      console.error('[Email] Failed to send phone request notification:', error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  // NEW: Send phone assigned notification to tenant
+  async sendPhoneAssignedNotification(tenantEmail, phoneNumber, businessName) {
+    if (!this.isEnabled) {
+      console.warn('[Email] Cannot send phone assigned notification - email not configured');
+      return { success: false, error: 'Email not configured' };
+    }
+
+    const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+    const subject = `Your Phone Number is Ready! - ${businessName}`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #10B981;">🎉 Your Phone Number is Ready!</h2>
+        <p>Great news! Your phone number has been assigned and is ready to use.</p>
+
+        <div style="background-color: #ECFDF5; padding: 20px; border-radius: 8px; margin: 20px 0; text-align: center;">
+          <p style="font-size: 14px; color: #6B7280; margin-bottom: 5px;">Your AI Receptionist Number:</p>
+          <p style="font-size: 32px; font-weight: bold; color: #10B981; margin: 10px 0;">${phoneNumber}</p>
+        </div>
+
+        <h3>Next Steps:</h3>
+        <ol style="line-height: 1.8;">
+          <li>Select your AI agent type (Restaurant, Dental, Salon, or General Business)</li>
+          <li>Customize your AI with specific business instructions</li>
+          <li>Test your AI receptionist with a test call</li>
+          <li>Go live and start taking calls!</li>
+        </ol>
+
+        <a href="${baseUrl}/dashboard"
+           style="display: inline-block; background-color: #10B981; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; margin-top: 10px;">
+          Go to Dashboard
+        </a>
+
+        <p style="margin-top: 30px; font-size: 12px; color: #6B7280;">
+          Need help? Contact support at ${process.env.ADMIN_EMAIL || 'support@example.com'}
+        </p>
+      </div>
+    `;
+
+    try {
+      await this.transporter.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to: tenantEmail,
+        subject,
+        html
+      });
+      console.log(`[Email] Phone assigned notification sent to ${tenantEmail}`);
+      return { success: true };
+    } catch (error) {
+      console.error('[Email] Failed to send phone assigned notification:', error);
+      return { success: false, error: error.message };
+    }
+  }
 }
 
 // Export singleton instance

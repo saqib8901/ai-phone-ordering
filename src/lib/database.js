@@ -201,7 +201,7 @@ const stmts = {
 
   updateCallLog: db.prepare(`
     UPDATE call_logs
-    SET customer_phone = ?, duration_seconds = ?, transcript = ?, extracted_order = ?, validation_errors = ?, confidence_score = ?, final_status = ?, stt_confidence = ?, clarification_count = ?, confusion_count = ?, state_history = ?, escalated = ?, escalation_reason = ?, updated_at = ?
+    SET customer_phone = ?, duration_seconds = ?, transcript = ?, extracted_order = ?, validation_errors = ?, confidence_score = ?, final_status = ?, stt_confidence = ?, clarification_count = ?, confusion_count = ?, state_history = ?, escalated = ?, escalation_reason = ?, is_test_call = ?, agent_template_used = ?, updated_at = ?
     WHERE call_sid = ?
   `),
 
@@ -541,7 +541,9 @@ function updateCallLog(callSid, {
   confusionCount = 0,
   stateHistory = [],
   escalated = false,
-  escalationReason = null
+  escalationReason = null,
+  is_test_call = 0,  // NEW
+  agent_template_used = null  // NEW
 }) {
   const now = Date.now();
   stmts.updateCallLog.run(
@@ -558,6 +560,8 @@ function updateCallLog(callSid, {
     JSON.stringify(stateHistory),
     escalated ? 1 : 0,
     escalationReason,
+    is_test_call,  // NEW
+    agent_template_used,  // NEW
     now,
     callSid
   );

@@ -172,6 +172,48 @@ class WebSocketService {
   }
 
   /**
+   * NEW: Broadcast phone number request created
+   * @param {Object} request - Phone request data
+   */
+  broadcastPhoneRequest(request) {
+    this.broadcast({
+      type: 'phone_request_created',
+      data: {
+        ...request,
+        timestamp: Date.now()
+      }
+    });
+  }
+
+  /**
+   * NEW: Broadcast phone number request approved
+   * @param {Object} data - Approval data
+   */
+  broadcastPhoneRequestApproved(data) {
+    this.broadcast({
+      type: 'phone_request_approved',
+      data: {
+        ...data,
+        timestamp: Date.now()
+      }
+    });
+  }
+
+  /**
+   * NEW: Broadcast test call completed
+   * @param {Object} call - Test call data
+   */
+  broadcastTestCallCompleted(call) {
+    this.broadcast({
+      type: 'test_call_completed',
+      data: {
+        ...call,
+        timestamp: Date.now()
+      }
+    });
+  }
+
+  /**
    * Get number of connected clients
    * @returns {number} Number of clients
    */

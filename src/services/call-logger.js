@@ -191,7 +191,7 @@ class CallLogger {
    * @param {boolean} escalated - Whether call was escalated
    * @param {string} escalationReason - Reason for escalation
    */
-  endCall(callSid, finalStatus, extractedOrder = null, escalated = false, escalationReason = null) {
+  endCall(callSid, finalStatus, extractedOrder = null, escalated = false, escalationReason = null, session = null) {
     const call = this.activeCalls.get(callSid);
     if (!call) {
       console.warn(`[CallLogger] Cannot end call ${callSid} - not found in active calls`);
@@ -211,6 +211,10 @@ class CallLogger {
       ? call.sttConfidences.reduce((a, b) => a + b, 0) / call.sttConfidences.length
       : 1.0;
 
+    // NEW: Get test call flag and agent template from session
+    const isTestCall = session?.isTestCall ? 1 : 0;
+    const agentTemplateUsed = session?.tenantSettings?.agent_template_key || null;
+
     // Update database with final data
     db.updateCallLog(callSid, {
       customerPhone: call.customerPhone,
@@ -225,8 +229,17 @@ class CallLogger {
       confusionCount: call.confusionCount,
       stateHistory: call.stateHistory,
       escalated,
-      escalationReason
+      escalationReason,
+      is_test_call: isTestCall,  // NEW
+      agent_template_used: agentTemplateUsed  // NEW
     });
+
+    // NEW: Increment test call counter for tenant
+    if (isTestCall && session?.tenantId) {
+      const dbMulti = require('../lib/database-multitenant');
+      dbMulti.incrementTestCallCount(session.tenantId);
+      console.log(`[CallLogger] Incremented test call count for tenant ${session.tenantId}`);
+    }
 
     console.log(`[CallLogger] Ended call ${callSid}: status=${finalStatus}, confidence=${confidenceScore.toFixed(2)}, duration=${durationSeconds}s`);
 

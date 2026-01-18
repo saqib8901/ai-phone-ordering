@@ -41,6 +41,10 @@ function newSession() {
     tenantSettings: {},       // Tenant-specific settings (language, hours, API keys, etc.)
     menu: [],                 // Tenant-specific menu items
 
+    // Test call tracking (NEW for multi-tenant platform)
+    isTestCall: false,        // Flag to mark this as a test call
+    testCallInitiatedBy: null, // User ID who initiated the test call
+
     // Conversational context memory for human-like interactions
     conversationContext: {
       topicsDiscussed: [],           // ['hours', 'delivery_zone', 'specials']
