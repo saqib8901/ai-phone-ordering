@@ -36,6 +36,70 @@ This will test all the API endpoints. If all tests pass, **the backend is workin
 3. Check browser console for errors
 4. Clear browser cache/local storage
 
+### Issue 1B: Users/Tenants Not Persisting After Signup
+
+**Symptom**: User signs up in Lovable, but data is lost when backend restarts. Admin portal doesn't see new tenants.
+
+**Cause**: Lovable is saving to **Supabase** (cloud database), but backend uses **SQLite** (local file database). These are two separate databases that don't communicate.
+
+**Solution in Lovable**:
+**DON'T use Supabase for authentication.** Call the backend API instead:
+
+```javascript
+// ❌ WRONG: Using Supabase
+const { data, error } = await supabase.auth.signUp({ email, password });
+
+// ✅ CORRECT: Using backend API
+const response = await fetch('http://localhost:3000/api/auth/signup', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    email,
+    password,
+    fullName,
+    businessName,
+    businessType,
+    phoneNumber
+  })
+});
+
+const { success, token, user } = await response.json();
+
+if (success) {
+  // Store token for authenticated requests
+  localStorage.setItem('token', token);
+
+  // User is now signed up and logged in
+  // Data is saved to backend SQLite database
+}
+```
+
+**For Login:**
+```javascript
+// ❌ WRONG: Using Supabase
+const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+// ✅ CORRECT: Using backend API
+const response = await fetch('http://localhost:3000/api/auth/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ email, password })
+});
+
+const { success, token, user } = await response.json();
+
+if (success) {
+  localStorage.setItem('token', token);
+}
+```
+
+**Test Backend Signup Persistence:**
+```bash
+./test-signup.sh
+```
+
+This will verify that signups are correctly saved to SQLite and persist across restarts.
+
 ### Issue 2: CORS Errors
 
 **Symptom**: Browser console shows "blocked by CORS policy"
