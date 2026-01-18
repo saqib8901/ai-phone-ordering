@@ -778,5 +778,159 @@ module.exports = {
     `);
     const items = stmt.all(tenantId);
     return items.length > 0 ? items : []; // Return empty array if no items
+  },
+
+  // ====================
+  // PHONE NUMBER REQUESTS
+  // ====================
+  createPhoneRequest: (tenantId, userId, notes) => {
+    const now = Date.now();
+    const stmt = db.prepare(`
+      INSERT INTO phone_number_requests
+      (tenant_id, requested_by_user_id, request_notes, status, created_at, updated_at)
+      VALUES (?, ?, ?, 'pending', ?, ?)
+    `);
+    return stmt.run(tenantId, userId, notes, now, now);
+  },
+
+  getPhoneRequestsByTenant: (tenantId) => {
+    const stmt = db.prepare(`
+      SELECT pr.*, u.email as requester_email, u.full_name as requester_name
+      FROM phone_number_requests pr
+      JOIN users u ON pr.requested_by_user_id = u.id
+      WHERE pr.tenant_id = ?
+      ORDER BY pr.created_at DESC
+    `);
+    return stmt.all(tenantId);
+  },
+
+  getAllPhoneRequests: () => {
+    const stmt = db.prepare(`
+      SELECT pr.*, t.business_name, u.email as requester_email, u.full_name as requester_name
+      FROM phone_number_requests pr
+      JOIN tenants t ON pr.tenant_id = t.id
+      JOIN users u ON pr.requested_by_user_id = u.id
+      ORDER BY pr.created_at DESC
+    `);
+    return stmt.all();
+  },
+
+  getPhoneRequestById: (id) => {
+    const stmt = db.prepare(`
+      SELECT pr.*, t.business_name, t.business_type, t.email as tenant_email,
+             u.email as requester_email, u.full_name as requester_name
+      FROM phone_number_requests pr
+      JOIN tenants t ON pr.tenant_id = t.id
+      JOIN users u ON pr.requested_by_user_id = u.id
+      WHERE pr.id = ?
+    `);
+    return stmt.get(id);
+  },
+
+  updatePhoneRequest: (id, status, adminNotes, adminId) => {
+    const now = Date.now();
+    const stmt = db.prepare(`
+      UPDATE phone_number_requests
+      SET status = ?, admin_notes = ?, reviewed_by_admin_id = ?, reviewed_at = ?, updated_at = ?
+      WHERE id = ?
+    `);
+    return stmt.run(status, adminNotes, adminId, now, now, id);
+  },
+
+  // ====================
+  // AGENT TEMPLATES
+  // ====================
+  getAllAgentTemplates: () => {
+    const stmt = db.prepare(`
+      SELECT * FROM agent_templates WHERE is_active = 1 ORDER BY display_name
+    `);
+    return stmt.all();
+  },
+
+  getAgentTemplateByKey: (key) => {
+    const stmt = db.prepare(`
+      SELECT * FROM agent_templates WHERE template_key = ?
+    `);
+    return stmt.get(key);
+  },
+
+  // ====================
+  // ADMIN NOTIFICATIONS
+  // ====================
+  createNotification: (type, title, message, resourceType, resourceId, priority, actionUrl) => {
+    const stmt = db.prepare(`
+      INSERT INTO admin_notifications
+      (notification_type, title, message, related_resource_type, related_resource_id, priority, action_url, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    return stmt.run(type, title, message, resourceType, resourceId, priority || 'normal', actionUrl, Date.now());
+  },
+
+  getUnreadNotifications: (limit) => {
+    const stmt = db.prepare(`
+      SELECT * FROM admin_notifications WHERE is_read = 0 ORDER BY created_at DESC LIMIT ?
+    `);
+    return stmt.all(limit || 20);
+  },
+
+  getAllNotifications: (limit) => {
+    const stmt = db.prepare(`
+      SELECT * FROM admin_notifications ORDER BY created_at DESC LIMIT ?
+    `);
+    return stmt.all(limit || 50);
+  },
+
+  getUnreadNotificationCount: () => {
+    const stmt = db.prepare(`
+      SELECT COUNT(*) as count FROM admin_notifications WHERE is_read = 0
+    `);
+    return stmt.get().count;
+  },
+
+  markNotificationRead: (id) => {
+    const stmt = db.prepare(`
+      UPDATE admin_notifications SET is_read = 1, read_at = ? WHERE id = ?
+    `);
+    return stmt.run(Date.now(), id);
+  },
+
+  markAllNotificationsRead: () => {
+    const stmt = db.prepare(`
+      UPDATE admin_notifications SET is_read = 1, read_at = ? WHERE is_read = 0
+    `);
+    return stmt.run(Date.now());
+  },
+
+  // ====================
+  // TENANT AGENT SETTINGS
+  // ====================
+  updateTenantAgent: (tenantId, templateKey, customPrompt) => {
+    const stmt = db.prepare(`
+      UPDATE tenants SET agent_template_key = ?, agent_custom_prompt = ?, updated_at = ? WHERE id = ?
+    `);
+    return stmt.run(templateKey, customPrompt, Date.now(), tenantId);
+  },
+
+  updateTenantGoLive: (tenantId) => {
+    const now = Date.now();
+    const stmt = db.prepare(`
+      UPDATE tenants SET test_mode_enabled = 0, go_live_at = ?, updated_at = ? WHERE id = ?
+    `);
+    return stmt.run(now, now, tenantId);
+  },
+
+  incrementTestCallCount: (tenantId) => {
+    const stmt = db.prepare(`
+      UPDATE tenants SET test_calls_completed = test_calls_completed + 1, updated_at = ? WHERE id = ?
+    `);
+    return stmt.run(Date.now(), tenantId);
+  },
+
+  // Update tenant phone number (existing function, used during approval)
+  updateTenantPhone: (tenantId, phoneNumber) => {
+    const stmt = db.prepare(`
+      UPDATE tenants SET twilio_phone_number = ?, updated_at = ? WHERE id = ?
+    `);
+    return stmt.run(phoneNumber, Date.now(), tenantId);
   }
 };

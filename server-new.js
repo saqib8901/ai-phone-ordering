@@ -13,6 +13,14 @@ dotenv.config();
 // Initialize database on startup
 require('./src/lib/database');
 
+// Run database migrations
+try {
+  const migration = require('./src/lib/migrations/001_multi_tenant_enhancements');
+  migration.run();
+} catch (err) {
+  console.error('[Server] Migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
