@@ -10,7 +10,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_PATH
-        value: /opt/render/project/src/data/customers.db
+        value: /opt/render/project/data/customers.db
       - key: OPENAI_MODEL
         value: gpt-4o-mini
       - key: TTS_MODEL
@@ -32,5 +32,5 @@ services:
       # - TWILIO_VALIDATE
     disk:
       name: database
-      mountPath: /opt/render/project/src/data
+      mountPath: /opt/render/project/data
       sizeGB: 1
