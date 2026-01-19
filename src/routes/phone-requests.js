@@ -74,15 +74,15 @@ router.post('/phone-requests', requireAuth, async (req, res) => {
     });
 
     // Log activity
-    dbMulti.logActivity(
+    dbMulti.logActivity({
       tenantId,
       userId,
-      'phone_request_created',
-      'phone_request',
-      requestId,
-      `Requested phone number with notes: ${notes || 'none'}`,
-      req.ip
-    );
+      action: 'phone_request_created',
+      resourceType: 'phone_request',
+      resourceId: requestId,
+      details: `Requested phone number with notes: ${notes || 'none'}`,
+      ipAddress: req.ip
+    });
 
     res.json({ success: true, requestId });
   } catch (error) {
@@ -209,15 +209,15 @@ router.put('/phone-requests/:id/approve', requireAdmin, async (req, res) => {
     });
 
     // Log activity
-    dbMulti.logActivity(
-      request.tenant_id,
-      req.user.id,
-      'phone_request_approved',
-      'phone_request',
-      parseInt(id),
-      `Approved and assigned ${phoneNumber}`,
-      req.ip
-    );
+    dbMulti.logActivity({
+      tenantId: request.tenant_id,
+      userId: req.user.id,
+      action: 'phone_request_approved',
+      resourceType: 'phone_request',
+      resourceId: parseInt(id),
+      details: `Approved and assigned ${phoneNumber}`,
+      ipAddress: req.ip
+    });
 
     res.json({ success: true });
   } catch (error) {
@@ -251,15 +251,15 @@ router.put('/phone-requests/:id/reject', requireAdmin, (req, res) => {
     console.log(`[Phone Request] Request ${id} rejected by admin ${req.user.id}`);
 
     // Log activity
-    dbMulti.logActivity(
-      request.tenant_id,
-      req.user.id,
-      'phone_request_rejected',
-      'phone_request',
-      parseInt(id),
-      `Rejected with reason: ${adminNotes || 'none'}`,
-      req.ip
-    );
+    dbMulti.logActivity({
+      tenantId: request.tenant_id,
+      userId: req.user.id,
+      action: 'phone_request_rejected',
+      resourceType: 'phone_request',
+      resourceId: parseInt(id),
+      details: `Rejected with reason: ${adminNotes || 'none'}`,
+      ipAddress: req.ip
+    });
 
     res.json({ success: true });
   } catch (error) {

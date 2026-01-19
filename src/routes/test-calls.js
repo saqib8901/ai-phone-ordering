@@ -86,15 +86,15 @@ router.post('/test-calls/initiate', requireAuth, async (req, res) => {
     console.log(`[Test Call] Created test call ${call.sid} for tenant ${tenantId}`);
 
     // Log activity
-    dbMulti.logActivity(
+    dbMulti.logActivity({
       tenantId,
-      req.user.id,
-      'test_call_initiated',
-      'call',
-      null,
-      `Initiated test call to ${phoneNumber}`,
-      req.ip
-    );
+      userId: req.user.id,
+      action: 'test_call_initiated',
+      resourceType: 'call',
+      resourceId: null,
+      details: `Initiated test call to ${phoneNumber}`,
+      ipAddress: req.ip
+    });
 
     res.json({
       success: true,
@@ -257,15 +257,15 @@ router.post('/tenants/:id/go-live', requireAuth, (req, res) => {
     console.log(`[Go Live] Tenant ${tenantId} is now live`);
 
     // Log activity
-    dbMulti.logActivity(
+    dbMulti.logActivity({
       tenantId,
-      req.user.id,
-      'tenant_went_live',
-      'tenant',
-      tenantId,
-      'Tenant marked as live - test mode disabled',
-      req.ip
-    );
+      userId: req.user.id,
+      action: 'tenant_went_live',
+      resourceType: 'tenant',
+      resourceId: tenantId,
+      details: 'Tenant marked as live - test mode disabled',
+      ipAddress: req.ip
+    });
 
     res.json({
       success: true,

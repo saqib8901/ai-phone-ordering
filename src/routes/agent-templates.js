@@ -81,15 +81,15 @@ router.put('/tenants/:id/agent-template', requireAuth, (req, res) => {
     console.log(`[Agent Templates] Updated tenant ${tenantId} to template: ${templateKey}`);
 
     // Log activity
-    dbMulti.logActivity(
+    dbMulti.logActivity({
       tenantId,
-      req.user.id,
-      'agent_template_updated',
-      'tenant',
-      tenantId,
-      `Changed agent template to ${templateKey}${customPrompt ? ' with custom prompt' : ''}`,
-      req.ip
-    );
+      userId: req.user.id,
+      action: 'agent_template_updated',
+      resourceType: 'tenant',
+      resourceId: tenantId,
+      details: `Changed agent template to ${templateKey}${customPrompt ? ' with custom prompt' : ''}`,
+      ipAddress: req.ip
+    });
 
     res.json({
       success: true,
