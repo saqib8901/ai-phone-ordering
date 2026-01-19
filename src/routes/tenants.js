@@ -23,6 +23,11 @@ router.get('/', requireAdmin, (req, res) => {
         email: t.email,
         status: t.status,
         twilioPhoneNumber: t.twilio_phone_number,
+        agentTemplateKey: t.agent_template_key,
+        agentCustomPrompt: t.agent_custom_prompt,
+        testModeEnabled: t.test_mode_enabled,
+        testCallsCompleted: t.test_calls_completed,
+        goLiveAt: t.go_live_at,
         createdAt: t.created_at,
         updatedAt: t.updated_at
       }))
@@ -69,6 +74,11 @@ router.get('/:id', requireAuth, (req, res) => {
         email: tenant.email,
         status: tenant.status,
         twilioPhoneNumber: tenant.twilio_phone_number,
+        agentTemplateKey: tenant.agent_template_key,
+        agentCustomPrompt: tenant.agent_custom_prompt,
+        testModeEnabled: tenant.test_mode_enabled,
+        testCallsCompleted: tenant.test_calls_completed,
+        goLiveAt: tenant.go_live_at,
         settings,
         users,
         createdAt: tenant.created_at,
