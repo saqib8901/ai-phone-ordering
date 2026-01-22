@@ -148,6 +148,52 @@ router.post('/', requireAdmin, async (req, res) => {
 });
 
 /**
+ * DELETE /api/tenants/:id
+ * Delete a tenant and all associated data (admin only)
+ * DANGEROUS: This cascades to delete users, calls, phone requests, settings, etc.
+ */
+router.delete('/:id', requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const tenantId = parseInt(id);
+
+    // Get tenant info before deleting (for logging)
+    const tenant = dbMulti.getTenant(tenantId);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Prevent deletion of demo tenant
+    if (tenant.business_name === 'Demo Pizza Restaurant' || tenantId === 1) {
+      return res.status(403).json({
+        success: false,
+        error: 'Cannot delete demo tenant'
+      });
+    }
+
+    // Delete tenant (cascades to all related data via foreign keys)
+    dbMulti.deleteTenant(tenantId);
+
+    console.log(`[Tenants] Deleted tenant ${tenantId} (${tenant.business_name}) by admin user ${req.user.id}`);
+
+    res.json({
+      success: true,
+      message: `Tenant "${tenant.business_name}" deleted successfully`
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Delete tenant error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
  * PUT /api/tenants/:id
  * Update tenant (admin only)
  */

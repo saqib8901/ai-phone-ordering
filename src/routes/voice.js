@@ -230,6 +230,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const session = getSession(callSid);
   session.tenantId = tenant.id;
   session.tenantName = tenant.business_name;
+  session.tenant = tenant; // Store full tenant object for agent_template_key access
   session.tenantSettings = tenantSettings;
 
   // NEW: Set test call flag
@@ -277,6 +278,9 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
     greeting,
     { rate: '92%', session, callSid }
   );
+
+  // Fallback if no speech detected - redirect back to keep conversation alive
+  twiml.redirect('/twilio/assistant');
 
   // Log initial greeting
   callLogger.logMessage(callSid, 'assistant', greeting);
@@ -367,6 +371,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
 
     await sayWithElevenLabs(gather, reply, { session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     callLogger.logMessage(callSid, 'assistant', reply);
     log({ path: 'no_speech', attempts: session.clarificationAttempts });
     return res.type('text/xml').send(twiml.toString());
@@ -449,6 +457,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       }
 
       await sayWithElevenLabs(gather, reply, { rate: '92%', session, callSid });
+
+      // Fallback if no speech detected
+      twiml.redirect('/twilio/assistant');
+
       session.messages.push({ role: 'assistant', content: reply });
 
       log({ path: 'set_language', lang: detected });
@@ -468,6 +480,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       const reply = "Sorry, I didn't catch that. You can say English, Spanish, or Chinese.";
       await sayWithElevenLabs(gather, reply, { session, callSid });
+
+      // Fallback if no speech detected
+      twiml.redirect('/twilio/assistant');
+
       session.messages.push({ role: 'assistant', content: reply });
 
       log({ path: 'ask_language_again' });
@@ -491,6 +507,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
 
     await sayWithElevenLabs(gather, switchReply, { rate: '92%', session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     session.messages.push({ role: 'assistant', content: switchReply });
 
     log({ path: 'switch_language', lang: maybeSwitch });
@@ -510,6 +530,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       reply = 'I can speak English, Spanish, and Chinese. Which language would you like to use?';
     }
     await sayWithElevenLabs(gather, reply, { rate: '92%', session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     session.messages.push({ role: 'assistant', content: reply });
 
     log({ path: 'language_question' });
@@ -561,6 +585,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const gather = twiml.gather(gatherOpts(session));
     await sayWithElevenLabs(gather, finalReply, { session, callSid });
 
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     session.messages.push({ role: 'assistant', content: finalReply });
     callLogger.logMessage(callSid, 'assistant', finalReply);
 
@@ -583,6 +610,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (modResult) {
       const gather = twiml.gather(gatherOpts(session));
       await sayWithElevenLabs(gather, modResult.reply, { session, callSid });
+
+      // Fallback if no speech detected
+      twiml.redirect('/twilio/assistant');
 
       session.messages.push({ role: 'assistant', content: modResult.reply });
       callLogger.logMessage(callSid, 'assistant', modResult.reply);
@@ -625,6 +655,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       const gather = twiml.gather(gatherOpts(session));
       const lead = maybeReturningGreeting(session, quick.reply);
       await sayWithElevenLabs(gather, lead, { session, callSid });
+
+      // Fallback if no speech detected
+      twiml.redirect('/twilio/assistant');
+
       session.messages.push({ role: 'assistant', content: lead });
 
       log({ path: 'fast_initial' });
@@ -648,6 +682,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       const gather = twiml.gather(gatherOpts(session));
       await sayWithElevenLabs(gather, reply, { session, callSid });
+
+      // Fallback if no speech detected
+      twiml.redirect('/twilio/assistant');
+
       session.messages.push({ role: 'assistant', content: reply });
 
       log({ path: 'fast_continue' });
@@ -665,6 +703,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
     const gather = twiml.gather(gatherOpts(session));
     await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     session.messages.push({ role: 'assistant', content: fallbackReply });
 
     log({ path: 'router_only' });
@@ -750,6 +792,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const gather = twiml.gather(gatherOpts(session));
     const hedge = repairLine();
     await sayWithElevenLabs(gather, hedge, { session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     log({ path: 'openai_timeout' });
     return res.type('text/xml').send(twiml.toString());
   }
@@ -759,6 +805,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const gather = twiml.gather(gatherOpts(session));
     const errorReply = "I'm having a bit of trouble. Could you repeat that?";
     await sayWithElevenLabs(gather, errorReply, { session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
     log({ path: 'openai_error', error: result.error.message });
     return res.type('text/xml').send(twiml.toString());
   }
@@ -773,6 +822,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const gather = twiml.gather(gatherOpts(session));
     const fallbackReply = "Sorry, I didn't get that. What would you like?";
     await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
+
+    // Fallback if no speech detected
+    twiml.redirect('/twilio/assistant');
+
     log({ path: 'parse_error' });
     return res.type('text/xml').send(twiml.toString());
   }
@@ -875,6 +928,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   }
 
   await sayWithElevenLabs(gather, finalReply, { session, callSid });
+
+  // Fallback if no speech detected - redirect back to keep conversation alive
+  twiml.redirect('/twilio/assistant');
 
   session.messages.push({ role: 'assistant', content: finalReply });
   callLogger.logMessage(callSid, 'assistant', finalReply);
