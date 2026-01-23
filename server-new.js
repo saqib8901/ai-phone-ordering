@@ -26,6 +26,16 @@ try {
   process.exit(1); // Exit if migration fails
 }
 
+// Run CRM integration migration
+try {
+  const crmMigration = require('./src/lib/migrations/002_crm_integration');
+  crmMigration.run();
+  console.log('[Server] CRM migration completed successfully');
+} catch (err) {
+  console.error('[Server] CRM migration error:', err);
+  // Don't exit - CRM is optional feature
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
@@ -195,6 +205,10 @@ app.use('/api', phoneRequestsRoutes);
 app.use('/api', agentTemplatesRoutes);
 app.use('/api', testCallsRoutes);
 app.use('/api', adminNotificationsRoutes);
+
+// CRM integration routes
+const crmConfigRoutes = require('./src/routes/crm-config');
+app.use('/api', crmConfigRoutes);
 
 // Training API routes (for few-shot learning)
 const trainingRoutes = require('./src/routes/training');

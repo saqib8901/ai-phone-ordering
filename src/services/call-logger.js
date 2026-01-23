@@ -255,6 +255,24 @@ class CallLogger {
       }
     }
 
+    // Sync to CRM (async, don't block call completion)
+    const crmService = require('./crm');
+    crmService.syncCall({
+      callSid,
+      tenantId: call.tenantId,
+      customerPhone: extractedOrder?.phone || session?.appointmentFlow?.patientPhone,
+      customerName: extractedOrder?.name || session?.appointmentFlow?.patientName,
+      extractedOrder,
+      appointmentData: session?.appointmentFlow,
+      transcript: call.transcript,
+      duration: durationSeconds,
+      finalStatus,
+      session
+    }).catch(error => {
+      console.error('[CallLogger] CRM sync error:', error.message);
+      // Don't fail call completion if CRM sync fails
+    });
+
     // Remove from active calls
     this.activeCalls.delete(callSid);
   }

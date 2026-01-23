@@ -932,5 +932,71 @@ module.exports = {
       UPDATE tenants SET twilio_phone_number = ?, updated_at = ? WHERE id = ?
     `);
     return stmt.run(phoneNumber, Date.now(), tenantId);
+  },
+
+  // ====================
+  // CRM CONFIGURATION
+  // ====================
+
+  /**
+   * Get CRM configuration for a tenant
+   * Returns null if CRM is not configured (provider = 'none')
+   */
+  getCrmConfig: (tenantId) => {
+    const settings = stmts.getTenantSettings.get(tenantId);
+    if (!settings || settings.crm_provider === 'none') {
+      return null;
+    }
+
+    return {
+      provider: settings.crm_provider,
+      apiKey: settings.crm_api_key,
+      locationId: settings.crm_location_id,
+      endpoint: settings.crm_endpoint,
+      syncEnabled: settings.crm_sync_enabled === 1,
+      syncContacts: settings.crm_sync_contacts === 1,
+      syncCalls: settings.crm_sync_calls === 1,
+      syncAppointments: settings.crm_sync_appointments === 1
+    };
+  },
+
+  /**
+   * Update CRM configuration for a tenant
+   */
+  updateCrmConfig: (tenantId, crmConfig) => {
+    const stmt = db.prepare(`
+      UPDATE tenant_settings
+      SET crm_provider = ?,
+          crm_api_key = ?,
+          crm_location_id = ?,
+          crm_endpoint = ?,
+          crm_sync_enabled = ?,
+          crm_sync_contacts = ?,
+          crm_sync_calls = ?,
+          crm_sync_appointments = ?,
+          updated_at = ?
+      WHERE tenant_id = ?
+    `);
+
+    stmt.run(
+      crmConfig.provider || 'none',
+      crmConfig.apiKey || null,
+      crmConfig.locationId || null,
+      crmConfig.endpoint || null,
+      crmConfig.syncEnabled ? 1 : 0,
+      crmConfig.syncContacts ? 1 : 0,
+      crmConfig.syncCalls ? 1 : 0,
+      crmConfig.syncAppointments ? 1 : 0,
+      Date.now(),
+      tenantId
+    );
+
+    logActivity({
+      tenantId,
+      action: 'crm_config_updated',
+      resourceType: 'settings',
+      resourceId: tenantId,
+      details: `Updated CRM config to provider: ${crmConfig.provider || 'none'}`
+    });
   }
 };
