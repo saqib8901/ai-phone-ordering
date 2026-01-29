@@ -1,5 +1,6 @@
 // src/lib/migrations/001_multi_tenant_enhancements.js
-const { db } = require('../database-multitenant');
+// Use base database directly to avoid circular dependency with prepared statements
+const { db } = require('../database');
 
 function run() {
   console.log('[Migration] Running multi-tenant enhancements...');

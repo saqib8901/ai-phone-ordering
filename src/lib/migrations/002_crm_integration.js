@@ -1,7 +1,8 @@
 // src/lib/migrations/002_crm_integration.js
 // Add CRM integration columns to tenant_settings table
 
-const { db } = require('../database-multitenant');
+// Use base database directly to avoid circular dependency with prepared statements
+const { db } = require('../database');
 
 function run() {
   console.log('[Migration 002] Running CRM integration migration...');
