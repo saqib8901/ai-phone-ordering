@@ -231,7 +231,7 @@ const stmts = {
 
   updateTenantSettings: db.prepare(`
     UPDATE tenant_settings
-    SET language = ?, business_hours = ?, escalation_phone = ?, enable_auto_escalation = ?, max_confusion_count = ?, max_clarification_count = ?, min_confidence_threshold = ?, openai_api_key = ?, elevenlabs_api_key = ?, settings_json = ?, n8n_webhook_url = ?, n8n_webhook_enabled = ?, updated_at = ?
+    SET language = ?, business_hours = ?, escalation_phone = ?, enable_auto_escalation = ?, max_confusion_count = ?, max_clarification_count = ?, min_confidence_threshold = ?, openai_api_key = ?, elevenlabs_api_key = ?, settings_json = ?, n8n_webhook_url = ?, n8n_webhook_enabled = ?, use_custom_twilio = ?, twilio_account_sid = ?, twilio_auth_token = ?, updated_at = ?
     WHERE tenant_id = ?
   `),
 
@@ -573,6 +573,9 @@ function updateTenantSettings(tenantId, settings) {
     merged.settings_json,
     merged.n8n_webhook_url,
     merged.n8n_webhook_enabled,
+    merged.use_custom_twilio,
+    merged.twilio_account_sid,
+    merged.twilio_auth_token,
     now,
     tenantId
   );

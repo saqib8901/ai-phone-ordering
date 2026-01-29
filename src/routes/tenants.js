@@ -451,7 +451,11 @@ router.put('/:id/phone', requireAuth, (req, res) => {
 
     // Update tenant with new phone number
     dbMulti.updateTenant(tenantId, {
-      ...tenant,
+      businessName: tenant.business_name,
+      businessType: tenant.business_type,
+      phoneNumber: tenant.phone_number,
+      email: tenant.email,
+      status: tenant.status,
       twilioPhoneNumber
     });
 
