@@ -5,21 +5,9 @@ const express = require('express');
 const router = express.Router();
 const { requireAuth } = require('../middleware/auth');
 const dbMulti = require('../lib/database-multitenant');
-const twilio = require('twilio');
+const { getTwilioClient } = require('../lib/twilio-factory');
 
-const accountSid = process.env.TWILIO_ACCOUNT_SID;
-const authToken = process.env.TWILIO_AUTH_TOKEN;
 const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-
-let twilioClient = null;
-// Only initialize Twilio if credentials are properly configured
-if (accountSid && authToken && accountSid.startsWith('AC')) {
-  try {
-    twilioClient = twilio(accountSid, authToken);
-  } catch (err) {
-    console.error('[Test Calls] Failed to initialize Twilio client:', err.message);
-  }
-}
 
 /**
  * POST /api/test-calls/initiate
@@ -63,14 +51,17 @@ router.post('/test-calls/initiate', requireAuth, async (req, res) => {
       });
     }
 
+    // Get tenant-specific Twilio client
+    const twilioClient = getTwilioClient(tenantId);
+
     // Check if Twilio is configured
     if (!twilioClient) {
       return res.status(503).json({
-        error: 'Twilio not configured. Please contact support.'
+        error: 'Twilio not configured for this tenant. Please contact support.'
       });
     }
 
-    console.log(`[Test Call] Initiating test call from ${tenant.twilio_phone_number} to ${phoneNumber}`);
+    console.log(`[Test Call] Initiating test call from ${tenant.twilio_phone_number} to ${phoneNumber} for tenant ${tenantId}`);
 
     // Initiate outbound call via Twilio with test flag
     const call = await twilioClient.calls.create({

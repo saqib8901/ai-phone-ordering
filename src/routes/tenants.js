@@ -326,13 +326,48 @@ router.get('/:id/settings', requireAuth, (req, res) => {
 /**
  * PUT /api/tenants/:id/settings
  * Update tenant settings
+ * Also handles agentTemplateKey if provided
  */
 router.put('/:id/settings', requireAuth, (req, res) => {
   try {
     const { id } = req.params;
+    const tenantId = parseInt(id);
     const settings = req.body;
 
-    dbMulti.updateTenantSettings(parseInt(id), settings);
+    // Extract agentTemplateKey if provided (it goes to tenants table, not tenant_settings)
+    const { agentTemplateKey, ...tenantSettings } = settings;
+
+    // Update tenant_settings (business hours, GHL, N8N, etc.)
+    if (Object.keys(tenantSettings).length > 0) {
+      dbMulti.updateTenantSettings(tenantId, tenantSettings);
+    }
+
+    // Update agent_template_key if provided (goes to tenants table)
+    if (agentTemplateKey) {
+      const agentTemplates = require('../services/agent-templates');
+      const template = agentTemplates.getTemplate(agentTemplateKey);
+
+      if (!template) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid agent template key'
+        });
+      }
+
+      dbMulti.updateTenantAgent(tenantId, agentTemplateKey, null);
+      console.log(`[Tenants] Updated agent template to ${agentTemplateKey} for tenant ${tenantId}`);
+
+      // Log activity
+      dbMulti.logActivity({
+        tenantId,
+        userId: req.user.id,
+        action: 'agent_template_updated',
+        resourceType: 'tenant',
+        resourceId: tenantId,
+        details: `Changed agent template to ${agentTemplateKey}`,
+        ipAddress: req.ip
+      });
+    }
 
     res.json({
       success: true,
@@ -445,6 +480,296 @@ router.put('/:id/phone', requireAuth, (req, res) => {
     res.status(500).json({
       success: false,
       error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * PUT /api/tenants/:id/twilio-credentials
+ * Update tenant Twilio credentials (admin only for security)
+ */
+router.put('/:id/twilio-credentials', requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { useCustomTwilio, twilioAccountSid, twilioAuthToken } = req.body;
+    const tenantId = parseInt(id);
+
+    const tenant = dbMulti.getTenant(tenantId);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Validate inputs if enabling custom Twilio
+    if (useCustomTwilio) {
+      if (!twilioAccountSid || !twilioAuthToken) {
+        return res.status(400).json({
+          success: false,
+          error: 'Twilio Account SID and Auth Token are required'
+        });
+      }
+
+      // Validate Account SID format
+      if (!twilioAccountSid.startsWith('AC')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid Twilio Account SID format (should start with AC)'
+        });
+      }
+
+      // Test credentials by creating a client
+      const twilio = require('twilio');
+      try {
+        const testClient = twilio(twilioAccountSid, twilioAuthToken);
+        // Simple test - get account info
+        console.log(`[Twilio Credentials] Testing credentials for tenant ${tenantId}...`);
+        // Note: We don't await here because we want quick feedback
+        // Real validation happens when tenant tries to use it
+      } catch (err) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid Twilio credentials'
+        });
+      }
+    }
+
+    // Update tenant settings with Twilio credentials
+    const dbMulti = require('../lib/database-multitenant');
+    const db = require('better-sqlite3')(process.env.DATABASE_PATH || require('path').join(__dirname, '../../data/customers.db'));
+
+    const stmt = db.prepare(`
+      UPDATE tenant_settings
+      SET use_custom_twilio = ?,
+          twilio_account_sid = ?,
+          twilio_auth_token = ?,
+          updated_at = ?
+      WHERE tenant_id = ?
+    `);
+
+    stmt.run(
+      useCustomTwilio ? 1 : 0,
+      useCustomTwilio ? twilioAccountSid : null,
+      useCustomTwilio ? twilioAuthToken : null,
+      Date.now(),
+      tenantId
+    );
+
+    console.log(`[Twilio Credentials] Updated for tenant ${tenantId}, custom: ${useCustomTwilio}`);
+
+    // Log activity
+    dbMulti.logActivity({
+      tenantId,
+      userId: req.user.id,
+      action: 'twilio_credentials_updated',
+      resourceType: 'tenant_settings',
+      resourceId: tenantId,
+      details: useCustomTwilio ? 'Custom Twilio credentials enabled' : 'Custom Twilio credentials disabled',
+      ipAddress: req.ip
+    });
+
+    res.json({
+      success: true,
+      message: 'Twilio credentials updated successfully',
+      useCustomTwilio: useCustomTwilio ? true : false
+    });
+
+  } catch (error) {
+    console.error('[Tenants] Update Twilio credentials error:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Internal server error'
+    });
+  }
+});
+
+/**
+ * GET /api/tenants/:id/twilio-numbers
+ * Get available phone numbers from tenant's Twilio account
+ */
+router.get('/:id/twilio-numbers', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { areaCode, country = 'US' } = req.query;
+    const tenantId = parseInt(id);
+
+    const tenant = dbMulti.getTenant(tenantId);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Get Twilio client for this tenant
+    const { getTwilioClient } = require('../lib/twilio-factory');
+    const twilioClient = getTwilioClient(tenantId);
+
+    if (!twilioClient) {
+      return res.status(503).json({
+        success: false,
+        error: 'Twilio not configured for this tenant'
+      });
+    }
+
+    // Search for available numbers
+    const searchParams = {
+      limit: 20
+    };
+
+    if (areaCode) {
+      searchParams.areaCode = areaCode;
+    }
+
+    console.log(`[Twilio Numbers] Searching for numbers in ${country} for tenant ${tenantId}`);
+
+    const numbers = await twilioClient.availablePhoneNumbers(country).local.list(searchParams);
+
+    const formattedNumbers = numbers.map(num => ({
+      phoneNumber: num.phoneNumber,
+      friendlyName: num.friendlyName,
+      locality: num.locality,
+      region: num.region,
+      capabilities: num.capabilities
+    }));
+
+    res.json({
+      success: true,
+      numbers: formattedNumbers,
+      count: formattedNumbers.length
+    });
+
+  } catch (error) {
+    console.error('[Twilio Numbers] Search error:', error);
+
+    if (error.code === 20003) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid Twilio credentials'
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to search phone numbers'
+    });
+  }
+});
+
+/**
+ * POST /api/tenants/:id/twilio-numbers/purchase
+ * Purchase a phone number for tenant
+ */
+router.post('/:id/twilio-numbers/purchase', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { phoneNumber } = req.body;
+    const tenantId = parseInt(id);
+
+    if (!phoneNumber) {
+      return res.status(400).json({
+        success: false,
+        error: 'Phone number is required'
+      });
+    }
+
+    const tenant = dbMulti.getTenant(tenantId);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        error: 'Tenant not found'
+      });
+    }
+
+    // Check if number already assigned to another tenant
+    const existingTenant = dbMulti.getTenantByPhone(phoneNumber);
+    if (existingTenant && existingTenant.id !== tenantId) {
+      return res.status(409).json({
+        success: false,
+        error: 'This phone number is already assigned to another business'
+      });
+    }
+
+    // Get Twilio client for this tenant
+    const { getTwilioClient } = require('../lib/twilio-factory');
+    const twilioClient = getTwilioClient(tenantId);
+
+    if (!twilioClient) {
+      return res.status(503).json({
+        success: false,
+        error: 'Twilio not configured for this tenant'
+      });
+    }
+
+    // Get base URL for webhook configuration
+    const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
+
+    console.log(`[Twilio Purchase] Purchasing ${phoneNumber} for tenant ${tenantId}...`);
+
+    // Purchase the phone number
+    const purchasedNumber = await twilioClient.incomingPhoneNumbers.create({
+      phoneNumber: phoneNumber,
+      voiceUrl: `${baseUrl}/twilio/voice`,
+      voiceMethod: 'POST',
+      statusCallback: `${baseUrl}/twilio/status`,
+      statusCallbackMethod: 'POST'
+    });
+
+    console.log(`[Twilio Purchase] Successfully purchased ${phoneNumber}, SID: ${purchasedNumber.sid}`);
+
+    // Assign number to tenant
+    dbMulti.updateTenant(tenantId, {
+      ...tenant,
+      twilio_phone_number: phoneNumber
+    });
+
+    // Log activity
+    dbMulti.logActivity({
+      tenantId,
+      userId: req.user.id,
+      action: 'phone_number_purchased',
+      resourceType: 'tenant',
+      resourceId: tenantId,
+      details: `Purchased and assigned phone number ${phoneNumber}`,
+      ipAddress: req.ip
+    });
+
+    res.json({
+      success: true,
+      message: 'Phone number purchased and assigned successfully',
+      phoneNumber: phoneNumber,
+      numberSid: purchasedNumber.sid
+    });
+
+  } catch (error) {
+    console.error('[Twilio Purchase] Error:', error);
+
+    // Handle specific Twilio errors
+    if (error.code === 20003) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid Twilio credentials'
+      });
+    }
+
+    if (error.code === 21452) {
+      return res.status(400).json({
+        success: false,
+        error: 'Phone number is no longer available'
+      });
+    }
+
+    if (error.code === 21421) {
+      return res.status(402).json({
+        success: false,
+        error: 'Insufficient funds in Twilio account'
+      });
+    }
+
+    res.status(500).json({
+      success: false,
+      error: error.message || 'Failed to purchase phone number'
     });
   }
 });

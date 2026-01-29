@@ -719,6 +719,26 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Get conversation context for slot-aware prompting
   const conversationContext = convSM.getConversationContext();
 
+  // NEW: CPA Agent - Check guardrails before proceeding
+  const isCPAAgent = session?.tenantSettings?.agent_template_key === 'cpa' || session?.tenant?.agent_template_key === 'cpa';
+
+  if (isCPAAgent) {
+    const cpaFlowHandler = require('../lib/cpa-flow-handler');
+
+    // Check for inappropriate content
+    const guardrailViolated = await cpaFlowHandler.handleGuardrails(speech, twiml, session, callSid);
+    if (guardrailViolated) {
+      log({ path: 'cpa_guardrail_violation' });
+      return res.type('text/xml').send(twiml.toString());
+    }
+
+    // Classify intent for CPA flows
+    if (!session.cpaIntent) {
+      session.cpaIntent = cpaFlowHandler.classifyIntent(speech, session.messages);
+      console.log(`[CPA Flow] Intent classified as: ${session.cpaIntent}`);
+    }
+  }
+
   // NEW: Detect order intent for hybrid AI mode
   if (convSM.currentState.name === 'FREE_CONVERSATION') {
     const intentDetection = convSM.detectOrderIntent(speech, session.order);
@@ -831,6 +851,50 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   }
 
   const { reply, mode, order, topicCategory } = parsed.data;
+
+  // NEW: CPA Agent - Handle appointment/message flows
+  if (isCPAAgent) {
+    const cpaFlowHandler = require('../lib/cpa-flow-handler');
+
+    // Handle based on intent and AI response
+    let flowComplete = false;
+
+    if (session.cpaIntent === 'appointment' || mode === 'appointment') {
+      flowComplete = await cpaFlowHandler.handleAppointmentFlow(twiml, session, callSid, parsed.data);
+
+      if (flowComplete) {
+        // Appointment booked - AI should say goodbye
+        const gather = twiml.gather(gatherOpts(session));
+        await sayWithElevenLabs(gather, reply, { session, callSid });
+        twiml.hangup();
+
+        session.messages.push({ role: 'assistant', content: reply });
+        callLogger.logMessage(callSid, 'assistant', reply);
+        callLogger.endCall(callSid, 'appointment_booked', session.cpaAppointmentFlow?.collectedData, false, null, session);
+
+        log({ path: 'cpa_appointment_booked' });
+        return res.type('text/xml').send(twiml.toString());
+      }
+    } else if (session.cpaIntent === 'message' || mode === 'message') {
+      flowComplete = await cpaFlowHandler.handleMessageFlow(twiml, session, callSid, parsed.data);
+
+      if (flowComplete) {
+        // Message sent - AI should say goodbye
+        const gather = twiml.gather(gatherOpts(session));
+        await sayWithElevenLabs(gather, reply, { session, callSid });
+        twiml.hangup();
+
+        session.messages.push({ role: 'assistant', content: reply });
+        callLogger.logMessage(callSid, 'assistant', reply);
+        callLogger.endCall(callSid, 'message_left', session.cpaMessageFlow?.collectedData, false, null, session);
+
+        log({ path: 'cpa_message_sent' });
+        return res.type('text/xml').send(twiml.toString());
+      }
+    } else if (session.cpaIntent === 'inquiry' || session.cpaIntent === 'escalation') {
+      await cpaFlowHandler.handleInquiryFlow(twiml, session, callSid, session.cpaIntent);
+    }
+  }
 
   // NEW: Handle different conversation modes
   if (mode === 'general') {

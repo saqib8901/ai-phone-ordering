@@ -36,6 +36,26 @@ try {
   // Don't exit - CRM is optional feature
 }
 
+// Run per-tenant Twilio migration
+try {
+  const twilioMigration = require('./src/lib/migrations/003_per_tenant_twilio');
+  twilioMigration.run();
+  console.log('[Server] Per-tenant Twilio migration completed successfully');
+} catch (err) {
+  console.error('[Server] Twilio migration error:', err);
+  // Don't exit - per-tenant Twilio is optional feature
+}
+
+// Run Ahad CPA enhancements migration
+try {
+  const ahadCpaMigration = require('./src/lib/migrations/004_ahad_cpa_enhancements');
+  ahadCpaMigration.run();
+  console.log('[Server] Ahad CPA enhancements migration completed successfully');
+} catch (err) {
+  console.error('[Server] Ahad CPA migration error:', err);
+  // Don't exit - CPA features are optional
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');

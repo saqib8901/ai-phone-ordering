@@ -1,6 +1,8 @@
 // src/services/agent-templates.js
 // Agent template definitions for multi-tenant AI personality system
 
+const { getCPAPrompt } = require('./prompts/cpa-prompt');
+
 const AGENT_TEMPLATES = {
   restaurant: {
     key: 'restaurant',
@@ -135,6 +137,22 @@ You must respond with a JSON object:
 - Context: ${JSON.stringify(conversationContext || {})}
 
 Represent ${businessName} professionally!`;
+    }
+  },
+
+  cpa: {
+    key: 'cpa',
+    displayName: 'CPA Firm Receptionist',
+    description: 'Books tax consultations, handles inquiries, takes messages for accounting firm',
+    category: 'professional_services',
+    iconName: 'calculator',
+    exampleInteractions: [
+      { user: "I need help with my taxes", assistant: "I'd be happy to help you schedule a quick 15-minute consultation. The earliest I see is tomorrow at 2 PM. Would that work?" },
+      { user: "What are your hours?", assistant: "Our office hours are Monday through Friday, 10 AM to 6 PM." },
+      { user: "Do you handle business taxes?", assistant: "Yes, we handle both individual and small business tax preparation. Would you like to schedule a consultation?" }
+    ],
+    promptBuilder: (session, menuCategories, conversationContext) => {
+      return getCPAPrompt(session, conversationContext);
     }
   }
 };

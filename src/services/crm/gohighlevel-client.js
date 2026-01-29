@@ -7,12 +7,14 @@ const axios = require('axios');
 class GoHighLevelClient extends BaseCRMClient {
   constructor(config) {
     super(config);
-    this.baseURL = config.endpoint || 'https://rest.gohighlevel.com/v1';
+    // Use v2 API for modern GHL integrations
+    this.baseURL = config.endpoint || 'https://services.leadconnectorhq.com';
     this.axios = axios.create({
       baseURL: this.baseURL,
       headers: {
         'Authorization': `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'Version': '2021-07-28' // GHL API version header
       },
       timeout: 10000 // 10 second timeout
     });
@@ -22,24 +24,33 @@ class GoHighLevelClient extends BaseCRMClient {
    * Sync contact to GoHighLevel
    * Creates or updates contact in location
    */
-  async syncContact({ name, phone, email, metadata }) {
+  async syncContact({ firstName, lastName, name, phone, email, metadata }) {
     try {
-      // GoHighLevel API: Create or update contact
-      const response = await this.axios.post('/contacts/', {
+      // Parse name if not split
+      const fullName = name || `${firstName || ''} ${lastName || ''}`.trim() || 'Unknown Caller';
+      const nameParts = fullName.split(' ');
+      const fName = firstName || nameParts[0] || 'Unknown';
+      const lName = lastName || nameParts.slice(1).join(' ') || 'Caller';
+
+      // GoHighLevel API v2: Create or update contact
+      const contactData = {
+        firstName: fName,
+        lastName: lName,
         locationId: this.locationId,
-        name: name || 'Unknown Caller',
         phone: phone,
-        email: email || undefined,
-        source: metadata.source || 'ai_phone_agent',
-        customFields: {
-          agent_type: metadata.agentTemplate,
-          last_call_sid: metadata.callSid
-        },
+        source: metadata?.source || 'ai_phone_agent',
         tags: ['ai_phone_call']
-      });
+      };
+
+      // Add email if provided
+      if (email) {
+        contactData.email = email;
+      }
+
+      const response = await this.axios.post('/contacts/', contactData);
 
       const contactId = response.data.contact?.id || response.data.id;
-      this.logSync('Contact', true, { contactId, name, phone });
+      this.logSync('Contact', true, { contactId, name: fullName, phone });
 
       return {
         contactId,
@@ -84,6 +95,59 @@ class GoHighLevelClient extends BaseCRMClient {
   }
 
   /**
+   * Check calendar availability for appointments
+   * @param {string} startDate - Start date (ISO 8601)
+   * @param {string} endDate - End date (ISO 8601)
+   * @param {number} durationMinutes - Appointment duration (default 15)
+   * @param {string} calendarId - Optional calendar ID (uses location default if not provided)
+   * @returns {Promise<Array>} - Array of available time slots
+   */
+  async checkAvailability(startDate, endDate, durationMinutes = 15, calendarId = null) {
+    try {
+      console.log(`[GHL] Checking availability from ${startDate} to ${endDate} (${durationMinutes} min slots)`);
+
+      if (!calendarId) {
+        console.warn('[GHL] Calendar ID not provided - cannot check availability');
+        return [];
+      }
+
+      // GoHighLevel API v2: Get available slots for calendar
+      const params = {
+        startDate: startDate,
+        endDate: endDate
+      };
+
+      const response = await this.axios.get(`/calendars/${calendarId}/free-slots`, { params });
+
+      // Filter slots by duration if needed
+      let slots = response.data.slots || response.data || [];
+
+      if (durationMinutes && slots.length > 0) {
+        slots = slots.filter(slot => {
+          // If slot has duration field, check it
+          if (slot.slotDuration !== undefined) {
+            return slot.slotDuration === durationMinutes;
+          }
+          // Otherwise assume all slots are valid
+          return true;
+        });
+      }
+
+      console.log(`[GHL] Found ${slots.length} available slots`);
+
+      return slots;
+
+    } catch (error) {
+      const errorMsg = this.formatError(error);
+      console.error(`[GHL] Availability check failed:`, errorMsg);
+
+      // Don't throw error - return empty array instead
+      // This allows the conversation to continue even if calendar check fails
+      return [];
+    }
+  }
+
+  /**
    * Sync appointment to GoHighLevel
    * Creates calendar appointment for contact
    */
@@ -97,7 +161,7 @@ class GoHighLevelClient extends BaseCRMClient {
       // Combine date and time
       let startTime;
       if (appointmentData.preferredDateTime) {
-        startTime = new Date(appointmentData.preferredDateTime).toISO String();
+        startTime = new Date(appointmentData.preferredDateTime).toISOString();
       } else if (preferredDate && preferredTime) {
         startTime = new Date(`${preferredDate}T${preferredTime}`).toISOString();
       } else {
@@ -108,16 +172,20 @@ class GoHighLevelClient extends BaseCRMClient {
         startTime = tomorrow.toISOString();
       }
 
-      // GoHighLevel API: Create appointment
-      const response = await this.axios.post('/appointments/', {
+      // GoHighLevel API v2: Create appointment
+      const appointmentPayload = {
+        calendarId: appointmentData.calendarId || this.calendarId, // Will need calendar ID from settings
         locationId: this.locationId,
-        contactId: contact.contactId,
-        title: serviceType,
+        contactId: contact.contactId || contact.id,
         startTime: startTime,
         endTime: new Date(new Date(startTime).getTime() + 60 * 60 * 1000).toISOString(), // 1 hour duration
-        status: 'confirmed',
-        notes: `Booked via AI phone agent\n\nCall SID: ${callSid}\nPatient: ${appointmentData.patientName || 'Unknown'}\nPhone: ${appointmentData.patientPhone || 'N/A'}`
-      });
+        title: serviceType,
+        appointmentStatus: 'confirmed',
+        address: '', // Optional
+        notes: `Booked via AI phone agent\n\nCall SID: ${callSid}\nService: ${serviceType}\nPhone: ${contact.phone || 'N/A'}`
+      };
+
+      const response = await this.axios.post('/calendars/events/appointments', appointmentPayload);
 
       const appointmentId = response.data.id;
       this.logSync('Appointment', true, { appointmentId, serviceType, startTime });
