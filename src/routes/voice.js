@@ -258,20 +258,35 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 
   const twiml = new twilio.twiml.VoiceResponse();
 
-  // IMPORTANT: For initial greeting, use English but allow multi-language recognition
-  // This allows users to respond in English, Spanish, or Chinese
+  // Check agent template to determine greeting style
+  const agentTemplateKey = tenant.agent_template_key || tenantSettings?.agent_template_key || 'restaurant';
+  console.log(`[Voice] Using agent template: ${agentTemplateKey} for tenant ${tenant.id}`);
+
+  // Configure gather options based on agent template
+  const isCPATemplate = agentTemplateKey === 'cpa';
   const gather = twiml.gather({
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
     timeout: 5,
-    language: 'en-US',  // Primary language
+    language: 'en-US',
     speechTimeout: 'auto',
     bargeIn: true,
-    hints: 'English, Spanish, Chinese, español, 中文, inglés'  // Help recognize language names
+    hints: isCPATemplate
+      ? 'appointment, schedule, consultation, taxes, message, callback'
+      : 'English, Spanish, Chinese, español, 中文, inglés'
   });
 
-  const greeting = `${pick(H.openers)} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
+  // Use agent-template-specific greeting
+  let greeting;
+  if (isCPATemplate) {
+    // CPA greeting - no language selection, professional tone
+    const businessName = tenant.business_name || 'Ahad and Co CPA';
+    greeting = `Thank you for calling ${businessName}. How may I help you today?`;
+  } else {
+    // Restaurant/default greeting with language options
+    greeting = `${pick(H.openers)} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
+  }
 
   await sayWithElevenLabs(
     gather,
