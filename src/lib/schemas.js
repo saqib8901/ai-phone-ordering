@@ -100,10 +100,15 @@ const LLMResponseSchema = z.object({
 // ==== NEW: Flexible Response Schemas for Hybrid AI ====
 
 // General conversation mode - no order required
+// Using passthrough() to allow CPA-specific fields (intent, collected_data, next_action)
 const GeneralResponseSchema = z.object({
   reply: z.string().min(1).max(500),
   mode: z.literal('general'),
-  topicCategory: z.enum(['knowledge', 'chitchat', 'restaurant_info']).optional()
+  topicCategory: z.enum(['knowledge', 'chitchat', 'restaurant_info']).optional(),
+  // CPA-specific fields (optional, for CPA agents)
+  intent: z.string().optional(),
+  next_action: z.string().optional(),
+  collected_data: z.record(z.any()).optional()
 });
 
 // Order-taking mode - includes order object

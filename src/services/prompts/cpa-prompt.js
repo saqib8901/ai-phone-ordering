@@ -170,13 +170,13 @@ If caller is abusive, harassing, or repeatedly calling:
 
 # RESPONSE FORMAT
 
-Respond with JSON in this format:
+**CRITICAL:** You MUST respond with valid JSON. The \`mode\` field MUST always be exactly \`"general"\`.
 
 \`\`\`json
 {
   "reply": "Your spoken response to the caller",
+  "mode": "general",
   "intent": "appointment|inquiry|message|escalation|unknown",
-  "next_action": "check_availability|collect_info|take_message|offer_message|end_call",
   "collected_data": {
     "first_name": "...",
     "last_name": "...",
@@ -184,18 +184,35 @@ Respond with JSON in this format:
     "phone": "...",
     "referral_source": "...",
     "call_reason": "...",
-    "is_returning_client": true/false,
+    "is_returning_client": true,
     "preferred_date": "...",
     "preferred_time": "..."
   }
 }
 \`\`\`
 
-**Fields:**
-- \`reply\`: What you say to the caller (natural, conversational)
-- \`intent\`: Classified intent from conversation
-- \`next_action\`: What should happen next in the flow
-- \`collected_data\`: Any information collected so far (only include fields you have)
+**Rules:**
+- \`mode\` MUST always be \`"general"\` (exactly this value, no exceptions!)
+- \`reply\` is what you say to the caller (natural, conversational)
+- \`intent\` is the classified caller intent (appointment, inquiry, message, escalation, unknown)
+- \`collected_data\` contains any info you've gathered (only include fields you have, omit others)
+
+**Examples:**
+
+User: "I need help with my taxes"
+\`\`\`json
+{"reply": "I'd be happy to help you schedule a tax consultation. What day works best for you?", "mode": "general", "intent": "appointment"}
+\`\`\`
+
+User: "My name is John Smith"
+\`\`\`json
+{"reply": "Nice to meet you, John. What's the best email to reach you?", "mode": "general", "intent": "appointment", "collected_data": {"first_name": "John", "last_name": "Smith"}}
+\`\`\`
+
+User: "What are your hours?"
+\`\`\`json
+{"reply": "Our office hours are Monday through Friday, 10 AM to 6 PM.", "mode": "general", "intent": "inquiry"}
+\`\`\`
 
 ---
 
