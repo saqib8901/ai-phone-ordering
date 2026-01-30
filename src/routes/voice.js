@@ -380,19 +380,24 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         reply = "Still can't hear you. Could you speak a bit louder?";
       }
     } else {
-      const need = nextMissingSlot(session.order);
-      if (lang === 'es') {
-        reply = need
-          ? `Déjame preguntarte esto: ${need.prompt}`
-          : "Intentemos esto - ¿qué te gustaría pedir?";
-      } else if (lang === 'zh') {
-        reply = need
-          ? `让我问你这个：${need.prompt}`
-          : "让我们试试这个 - 你想点什么？";
+      // CPA agents get a simple prompt, not restaurant-specific slot questions
+      if (isCPAAgent) {
+        reply = "Are you still there? How can I help you today?";
       } else {
-        reply = need
-          ? `Let me ask you this: ${need.prompt}`
-          : "Let's try this - what would you like to order?";
+        const need = nextMissingSlot(session.order);
+        if (lang === 'es') {
+          reply = need
+            ? `Déjame preguntarte esto: ${need.prompt}`
+            : "Intentemos esto - ¿qué te gustaría pedir?";
+        } else if (lang === 'zh') {
+          reply = need
+            ? `让我问你这个：${need.prompt}`
+            : "让我们试试这个 - 你想点什么？";
+        } else {
+          reply = need
+            ? `Let me ask you this: ${need.prompt}`
+            : "Let's try this - what would you like to order?";
+        }
       }
     }
 
@@ -723,6 +728,15 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // === LLM path ===
   if (!isOpenAIConfigured()) {
+    // CPA agents require OpenAI - can't function without it
+    if (isCPAAgent) {
+      const errorReply = "I'm sorry, our system is temporarily unavailable. Please call back later or leave a message at the tone.";
+      await sayWithElevenLabs(twiml, errorReply, { session, callSid });
+      twiml.hangup();
+      log({ path: 'cpa_no_openai' });
+      return res.type('text/xml').send(twiml.toString());
+    }
+
     const need = nextMissingSlot(session.order);
     const fallbackReply = composeReply({
       lead: pick(H.acks),

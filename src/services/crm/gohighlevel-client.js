@@ -125,8 +125,22 @@ class GoHighLevelClient extends BaseCRMClient {
 
       const response = await this.axios.get(`/calendars/${calendarId}/free-slots`, { params });
 
-      // Filter slots by duration if needed
-      let slots = response.data.slots || response.data || [];
+      console.log(`[GHL] Raw API response:`, JSON.stringify(response.data).substring(0, 500));
+
+      // Handle various response formats from GHL API
+      let slots = [];
+      if (Array.isArray(response.data)) {
+        slots = response.data;
+      } else if (response.data && Array.isArray(response.data.slots)) {
+        slots = response.data.slots;
+      } else if (response.data && Array.isArray(response.data.availableSlots)) {
+        slots = response.data.availableSlots;
+      } else if (response.data && Array.isArray(response.data.freeSlots)) {
+        slots = response.data.freeSlots;
+      } else {
+        console.warn('[GHL] Unexpected response format:', typeof response.data);
+        slots = [];
+      }
 
       if (durationMinutes && slots.length > 0) {
         slots = slots.filter(slot => {
