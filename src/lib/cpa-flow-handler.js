@@ -205,17 +205,35 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
 
   // Step 2: Collect information
   if (flow.step === 'collect_info') {
-    const required = ['first_name', 'last_name', 'email', 'phone', 'referral_source', 'call_reason'];
-    const missing = required.filter(field => !flow.collectedData[field]);
+    // Core required fields - always needed
+    const coreRequired = ['first_name', 'last_name', 'phone'];
 
-    if (missing.length === 0) {
-      // All data collected, check if returning client
-      if (flow.collectedData.is_returning_client === undefined) {
-        // Ask returning client question
-        return false; // Continue conversation
+    // Optional/conditional fields
+    // - email: nice to have but not blocking
+    // - referral_source: skip for returning clients
+    // - call_reason: can default to "Tax Consultation"
+
+    const coreMissing = coreRequired.filter(field => !flow.collectedData[field]);
+
+    // Check if we have minimum required data
+    const hasMinimumData = coreMissing.length === 0;
+
+    // After many turns, try to book with what we have
+    const tooManyTurns = flow.turnsInStep >= 8;
+
+    if (hasMinimumData || tooManyTurns) {
+      // Set defaults for missing optional fields
+      if (!flow.collectedData.email) {
+        flow.collectedData.email = 'not_provided@placeholder.com';
+      }
+      if (!flow.collectedData.referral_source) {
+        flow.collectedData.referral_source = flow.collectedData.is_returning_client ? 'Returning Client' : 'Not provided';
+      }
+      if (!flow.collectedData.call_reason) {
+        flow.collectedData.call_reason = 'Tax Consultation';
       }
 
-      // Ready to book
+      console.log(`[CPA Flow] Minimum data collected (hasMin: ${hasMinimumData}, tooManyTurns: ${tooManyTurns}), moving to book`);
       flow.step = 'book_appointment';
     }
   }

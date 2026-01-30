@@ -137,6 +137,29 @@ class GoHighLevelClient extends BaseCRMClient {
         slots = response.data.availableSlots;
       } else if (response.data && Array.isArray(response.data.freeSlots)) {
         slots = response.data.freeSlots;
+      } else if (response.data && typeof response.data === 'object') {
+        // Handle nested date format: {"2026-02-05": {"slots": [...]}, "2026-02-10": {"slots": [...]}}
+        const dateKeys = Object.keys(response.data).filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key));
+        if (dateKeys.length > 0) {
+          console.log(`[GHL] Parsing nested date format with ${dateKeys.length} dates`);
+          dateKeys.sort(); // Sort dates chronologically
+          for (const dateKey of dateKeys) {
+            const dayData = response.data[dateKey];
+            if (dayData && Array.isArray(dayData.slots)) {
+              // Convert slot strings to objects with date info
+              const daySlots = dayData.slots.map(slotTime => ({
+                date: dateKey,
+                time: slotTime,
+                startTime: slotTime
+              }));
+              slots.push(...daySlots);
+            }
+          }
+          console.log(`[GHL] Extracted ${slots.length} total slots from nested format`);
+        } else {
+          console.warn('[GHL] Object response but no date keys found');
+          slots = [];
+        }
       } else {
         console.warn('[GHL] Unexpected response format:', typeof response.data);
         slots = [];
