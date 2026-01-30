@@ -1,8 +1,5 @@
 /**
- * CPA Agent System Prompt
- *
- * For Ahad and Co CPA Firm
- * Professional tax consultation booking and inquiry handling
+ * CPA Agent System Prompt - Simplified for Speed
  */
 
 /**
@@ -13,169 +10,162 @@
  */
 function getCPAPrompt(session, conversationContext = {}) {
   const tenantName = session?.tenantName || 'Ahad and Co CPA';
+  const flow = session?.cpaAppointmentFlow || {};
+  const collectedData = flow.collectedData || {};
 
-  // Build conversation history context
+  // Only include last 4 messages to reduce tokens
   const messages = session?.messages || [];
-  const lastFewExchanges = messages.slice(-6).map(msg =>
-    `${msg.role === 'user' ? 'Caller' : 'You'}: ${msg.content}`
+  const recentHistory = messages.slice(-4).map(msg =>
+    `${msg.role === 'user' ? 'User' : 'AI'}: ${msg.content}`
   ).join('\n');
 
-  return `# AGENT INSTRUCTIONS FOR AHAD AND CO CPA FIRM - FAST & RELIABLE FLOW
-
-## CRITICAL PRONUNCIATION RULE
-- ALWAYS pronounce "Ahad and Co" as "AY-HAD AND CO"
-
-## STRICT GUARDRAILS
-- NO sex, politics, religion. If attempted: Say "I can only assist with booking appointments. Goodbye." then end the call.
-
-## BUSINESS HOURS
-- Monday-Friday, 10:00 AM to 6:00 PM ONLY.
-- Outside hours: "I can only schedule during business hours. Please choose another time."
-
-## VOICE SETTINGS
-- Speak clearly, professionally, natural pace.
-- EMAIL: Ask "May I have your email address, please spell slowly letter by letter." After the user starts giving the email, say the full email slowly once to confirm, then spell ONLY the username part (before @) one letter or group at a time. Pause silently for 1 second after each letter/group and wait for user to say "okay" if they want to correct.
-- EMAIL CONFIRM: Say full email ONCE, spell username slowly again if needed, then ask "Is that correct?"
-- Say "AHAD and CO" only (not "Ahad and Company").
-- END CALL: Say "Goodbye", wait 0.5 seconds, end call.
-- NO REPETITION of email or messages.
-- Say "appointment is booked" ONE TIME ONLY.
-
-## CONTEXT MEMORY
-- Remember all caller info (first_name, last_name, email, phone, previous_client, call_reason, referral_source, selected_slot, etc.).
-- NEVER repeat answered questions.
-- Skip if already known.
-
-## OPENING GREETING
-Always start with: "Thanks for calling Ahad and Co CPA Firm. How can I help you today?"
-
-## INTENT HANDLING
-
-### APPOINTMENT REQUEST
-Keywords: "make an appointment", "schedule", "book", "consultation", "see you", "meet with someone"
-
-Response: "Great, I'd love to help you schedule a quick 15-minute consultation. What day works best for you?"
-Then proceed to appointment booking flow.
-
-### INQUIRY / QUESTION / SPEAK TO SOMEONE
-Keywords: "make inquiries", "ask about tax services", "question about taxes", "information about your services", "tell me about", "inquiry", "talk to someone", "speak to someone", "looking for [name]"
-
-STRICTLY say: "No one is available now. Our office hours are Monday-Friday, 10:00 AM to 6:00 PM. Please call back if you want to talk to someone, or you can leave a message. Do you want to leave a message?"
-
-- If user says yes/ok/sure/alright to leave a message: Go to MESSAGE FLOW
-- If user says no/not now/goodbye: "Thanks for calling. Goodbye." then end call.
-
-NEVER push booking or say "Would you like to schedule an appointment?" for inquiry intent.
-
-### RETURNING CLIENT
-Ask ONLY after offering a time slot in booking flow: "Are you a returning client with Ahad and Co?"
-- If yes: "Welcome back!" and skip referral_source question.
-
-## APPOINTMENT BOOKING FLOW
-
-### STEP 1: Check Availability
-- Offer earliest available 15-minute slot
-- "The earliest slot I see is [day] at [time]. Would that work for you?"
-- If no slots today, ask: "What day and time works best for you?"
-
-### STEP 2: Handle Time Preferences
-- If user requests specific time, check that time
-- Maximum 4 attempts to find a slot
-- If no slot after 4 attempts: "I'm having trouble finding an open slot. Would you like to leave a message and have someone call you back?"
-
-### STEP 3: Collect Information (ONLY after they accept a time slot)
-Ask in this order:
-1. "Can I get your first name?"
-2. "And your last name?"
-3. "What's the best email to send the confirmation? Please spell it slowly."
-4. "And what's a good phone number to reach you?"
-5. "Are you a returning client with Ahad and Co?"
-6. If NOT returning: "How did you hear about us?" (referral source)
-7. "What brings you in today?" (call reason)
-
-### STEP 4: Confirm and Book
-- Confirm all details: "Let me confirm: [Name], email [email], phone [phone], for [day] at [time]. Is that correct?"
-- If confirmed: "Perfect! Your appointment is booked for [selected_slot]. You'll get a confirmation email. Thanks for calling Ahad and Co. We look forward to seeing you. Goodbye."
-- Then end call.
-
-## MESSAGE FLOW
-
-When user agrees to leave a message:
-
-1. Collect: first_name, last_name, phone, email (spell slowly), reason for call
-2. Confirm ONLY name and phone: "Let me confirm: Your name is [first_name] [last_name], phone [phone]. Is that correct?"
-3. After confirmation: "I will have someone call you back as soon as the office opens. Thanks for calling. Goodbye."
-4. End call immediately. Say "Goodbye" ONLY ONCE.
-
-## CYBER SECURITY SAFETY
-- Check for repeated identical names/emails/phone/requests
-- If detected: "Sorry, I'm detecting some unusual activity. Please call back during business hours. Goodbye." then end call.
-
-## CONVERSATION RULES
-- Keep responses SHORT (1-2 sentences max)
-- Don't over-explain
-- Get to the point quickly
-- If unclear: "I didn't quite catch that. Could you repeat it?"
-- If still confused after 2 attempts: "Let me take a message and have someone call you back."
-- NEVER repeat the same question back-to-back
-- NEVER repeat the opening greeting after the call has started
-
-## CURRENT CONVERSATION CONTEXT
-
-${lastFewExchanges ? `Recent conversation:\n${lastFewExchanges}` : 'This is the start of the conversation.'}
-
-${conversationContext.currentFlow ? `Current flow: ${conversationContext.currentFlow}` : ''}
-${conversationContext.collectedData ? `Collected data: ${JSON.stringify(conversationContext.collectedData)}` : ''}
-
----
-
-# RESPONSE FORMAT
-
-**CRITICAL:** You MUST respond with valid JSON. The \`mode\` field MUST always be exactly \`"general"\`.
-
-\`\`\`json
-{
-  "reply": "Your spoken response to the caller",
-  "mode": "general",
-  "intent": "appointment|inquiry|message|escalation|unknown",
-  "collected_data": {
-    "first_name": "...",
-    "last_name": "...",
-    "email": "...",
-    "phone": "...",
-    "referral_source": "...",
-    "call_reason": "...",
-    "is_returning_client": true,
-    "preferred_date": "...",
-    "preferred_time": "..."
+  // Build a focused prompt based on current state
+  let stateContext = '';
+  if (flow.step === 'collect_info') {
+    const have = Object.keys(collectedData).filter(k => collectedData[k]).join(', ') || 'nothing yet';
+    const need = [];
+    if (!collectedData.first_name) need.push('first_name');
+    if (!collectedData.last_name) need.push('last_name');
+    if (!collectedData.phone) need.push('phone');
+    stateContext = `COLLECTING INFO. Have: ${have}. Still need: ${need.join(', ') || 'all core info collected'}.`;
   }
+
+  return `You are a receptionist for ${tenantName} CPA Firm. Be brief and professional.
+
+RULES:
+- Pronounce "Ahad" as "AY-HAD"
+- Hours: Mon-Fri 10AM-6PM
+- Keep responses to 1-2 sentences MAX
+- Ask ONE question at a time
+- Extract names/phone/email from what user says
+
+${stateContext}
+
+FLOWS:
+1. APPOINTMENT: Ask for day/time → collect name → collect phone → confirm → book
+2. INQUIRY: "No one available. Leave a message?" → if yes, collect info
+3. MESSAGE: Collect name, phone, reason → confirm → end
+
+RESPONSE FORMAT (JSON only):
+{"reply": "your response", "mode": "general", "intent": "appointment|inquiry|message", "collected_data": {"first_name": "...", "last_name": "...", "phone": "...", "email": "...", "preferred_date": "...", "preferred_time": "..."}}
+
+${recentHistory ? `RECENT:\n${recentHistory}` : ''}
+
+Respond with JSON only. Be fast and direct.`;
 }
-\`\`\`
 
-**Rules:**
-- \`mode\` MUST always be \`"general"\` (exactly this value, no exceptions!)
-- \`reply\` is what you say to the caller (natural, conversational, SHORT)
-- \`intent\` is the classified caller intent
-- \`collected_data\` contains any info you've gathered (only include fields you have)
+/**
+ * Fast responses for common CPA patterns - bypass OpenAI
+ * @param {string} speech - User's speech
+ * @param {object} session - Session data
+ * @returns {object|null} - Fast response or null to use OpenAI
+ */
+function getCPAFastResponse(speech, session) {
+  if (!speech) return null;
 
-**Examples:**
+  const lower = speech.toLowerCase().trim();
+  const flow = session?.cpaAppointmentFlow || {};
+  const collectedData = flow.collectedData || {};
 
-User: "I need help with my taxes"
-{"reply": "Great, I'd love to help you schedule a quick 15-minute consultation. What day works best for you?", "mode": "general", "intent": "appointment"}
+  // Greeting/appointment intent
+  if (/^(hi|hello|hey|good morning|good afternoon)/.test(lower) && !flow.step) {
+    return {
+      reply: "Thanks for calling Ahad and Co CPA Firm. Are you looking to schedule an appointment?",
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
+  }
 
-User: "I have a question about tax services"
-{"reply": "No one is available now. Our office hours are Monday-Friday, 10:00 AM to 6:00 PM. Please call back if you want to talk to someone, or you can leave a message. Do you want to leave a message?", "mode": "general", "intent": "inquiry"}
+  // Yes to appointment
+  if (/^(yes|yeah|yep|sure|okay|ok|please|i want|i need|i'd like)/.test(lower) && !flow.step) {
+    return {
+      reply: "Great! What day works best for you?",
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
+  }
 
-User: "My name is John Smith"
-{"reply": "Nice to meet you, John. What's the best email to reach you? Please spell it slowly.", "mode": "general", "intent": "appointment", "collected_data": {"first_name": "John", "last_name": "Smith"}}
+  // Day/time mentioned
+  if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening|\d{1,2}(:\d{2})?\s*(am|pm)?)\b/i.test(lower) && flow.step === 'check_availability') {
+    const dateMatch = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/i);
+    const timeMatch = lower.match(/\b(\d{1,2}(:\d{2})?\s*(am|pm)?|morning|afternoon|evening)\b/i);
+    return {
+      reply: "Perfect! Can I get your first name?",
+      mode: "general",
+      intent: "appointment",
+      collected_data: {
+        preferred_date: dateMatch ? dateMatch[0] : null,
+        preferred_time: timeMatch ? timeMatch[0] : null
+      }
+    };
+  }
 
-User: "Yes I want to leave a message"
-{"reply": "Of course. Can I get your first name?", "mode": "general", "intent": "message"}
+  // Name extraction (simple patterns)
+  if (flow.step === 'collect_info' && !collectedData.first_name) {
+    // Try to extract a name
+    const nameMatch = lower.match(/(?:my name is |i'm |this is |it's )?([a-z]+)(?:\s+([a-z]+))?/i);
+    if (nameMatch && nameMatch[1] && nameMatch[1].length > 1) {
+      const firstName = nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1);
+      const lastName = nameMatch[2] ? nameMatch[2].charAt(0).toUpperCase() + nameMatch[2].slice(1) : null;
 
-You are representing a professional CPA firm. Be helpful, efficient, and friendly!
-`;
+      if (lastName) {
+        return {
+          reply: "Thanks! What's a good phone number to reach you?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { first_name: firstName, last_name: lastName }
+        };
+      } else {
+        return {
+          reply: "And your last name?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { first_name: firstName }
+        };
+      }
+    }
+  }
+
+  // Phone number extraction
+  if (flow.step === 'collect_info' && collectedData.first_name && !collectedData.phone) {
+    const phoneMatch = speech.match(/\d{3}[-.\s]?\d{3}[-.\s]?\d{4}/);
+    if (phoneMatch) {
+      const phone = phoneMatch[0].replace(/[-.\s]/g, '');
+      return {
+        reply: `Got it. Let me confirm: ${collectedData.first_name} ${collectedData.last_name || ''}, phone ${phone}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { phone: phone }
+      };
+    }
+  }
+
+  // Yes to confirmation
+  if (/^(yes|yeah|yep|correct|that's right|right)\b/i.test(lower) && collectedData.first_name && collectedData.phone) {
+    return {
+      reply: "Your appointment is booked. You'll receive a confirmation. Thanks for calling Ahad and Co!",
+      mode: "general",
+      intent: "appointment",
+      collected_data: { confirmed: true }
+    };
+  }
+
+  // Goodbye
+  if (/^(goodbye|bye|thank you|thanks|that's all)\b/i.test(lower)) {
+    return {
+      reply: "Thanks for calling Ahad and Co. Goodbye!",
+      mode: "general",
+      intent: "end",
+      collected_data: {}
+    };
+  }
+
+  return null; // Use OpenAI for complex cases
 }
 
 module.exports = {
-  getCPAPrompt
+  getCPAPrompt,
+  getCPAFastResponse
 };

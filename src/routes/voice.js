@@ -575,6 +575,45 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // === Check cache first (SKIP for CPA agents - cache is restaurant-specific) ===
   const cached = !isCPAAgent ? getCachedResponse(speech, session.langKey) : null;
+
+  // === CPA Fast Response - bypass OpenAI for common patterns ===
+  if (isCPAAgent) {
+    const { getCPAFastResponse } = require('../services/prompts/cpa-prompt');
+    const fastResponse = getCPAFastResponse(speech, session);
+
+    if (fastResponse) {
+      console.log(`[CPA Fast] Matched pattern, bypassing OpenAI`);
+
+      // Merge collected data
+      if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
+        session.cpaAppointmentFlow = session.cpaAppointmentFlow || { step: 'check_availability', collectedData: {} };
+        Object.assign(session.cpaAppointmentFlow.collectedData, fastResponse.collected_data);
+
+        // Check if we should book
+        const flowData = session.cpaAppointmentFlow.collectedData;
+        if (flowData.confirmed || (flowData.first_name && flowData.phone)) {
+          session.cpaAppointmentFlow.step = 'book_appointment';
+        }
+      }
+
+      // Set intent for flow handling
+      if (fastResponse.intent) {
+        session.cpaIntent = fastResponse.intent;
+      }
+
+      const gather = twiml.gather(gatherOpts(session));
+      await sayWithElevenLabs(gather, fastResponse.reply, { session, callSid });
+
+      twiml.redirect('/twilio/assistant');
+
+      session.messages.push({ role: 'assistant', content: fastResponse.reply });
+      callLogger.logMessage(callSid, 'assistant', fastResponse.reply);
+
+      log({ path: 'cpa_fast_response' });
+      return res.type('text/xml').send(twiml.toString());
+    }
+  }
+
   if (cached) {
     MetricsCollector.recordCacheHit(callSid, true);
 
