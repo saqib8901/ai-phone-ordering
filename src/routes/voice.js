@@ -283,6 +283,11 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
     // CPA greeting - no language selection, professional tone
     const businessName = tenant.business_name || 'Ahad and Co CPA';
     greeting = `Thank you for calling ${businessName}. How may I help you today?`;
+
+    // CRITICAL: Mark language as confirmed for CPA to skip language selection in /assistant
+    session.languageConfirmed = true;
+    session.langKey = 'en';
+    console.log(`[Voice] CPA agent - skipping language selection, using English`);
   } else {
     // Restaurant/default greeting with language options
     greeting = `${pick(H.openers)} I can speak English, Spanish, and Chinese. What language would you like to use today?`;
@@ -326,6 +331,12 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     session.convStateMachine = new ConversationStateMachine(callSid);
   }
   const convSM = session.convStateMachine;
+
+  // Detect agent template for this session (CPA vs Restaurant vs other)
+  const agentTemplateKey = session.tenant?.agent_template_key ||
+                          session.tenantSettings?.agent_template_key ||
+                          'restaurant';
+  const isCPAAgent = agentTemplateKey === 'cpa';
 
   // Handle DTMF input (keypad) - user typed phone number
   if (digits && !speech) {
@@ -506,35 +517,37 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === Mid-call language switch ===
-  const maybeSwitch = detectLanguageKey(speech);
-  if (maybeSwitch && maybeSwitch !== session.langKey && LANGUAGE_OPTIONS[maybeSwitch]) {
-    session.langKey = maybeSwitch;
+  // === Mid-call language switch (SKIP for CPA agents) ===
+  if (!isCPAAgent) {
+    const maybeSwitch = detectLanguageKey(speech);
+    if (maybeSwitch && maybeSwitch !== session.langKey && LANGUAGE_OPTIONS[maybeSwitch]) {
+      session.langKey = maybeSwitch;
 
-    const gather = twiml.gather(gatherOpts(session));
-    let switchReply;
-    if (maybeSwitch === 'es') {
-      switchReply = 'Claro, podemos continuar en español. ¿Qué te gustaría pedir o cambiar de tu orden?';
-    } else if (maybeSwitch === 'zh') {
-      switchReply = '好的，我们可以用中文继续。请问您想点什么，或者需要更改订单吗？';
-    } else {
-      switchReply = 'No problem, we can continue in English. What would you like to order or change?';
+      const gather = twiml.gather(gatherOpts(session));
+      let switchReply;
+      if (maybeSwitch === 'es') {
+        switchReply = 'Claro, podemos continuar en español. ¿Qué te gustaría pedir o cambiar de tu orden?';
+      } else if (maybeSwitch === 'zh') {
+        switchReply = '好的，我们可以用中文继续。请问您想点什么，或者需要更改订单吗？';
+      } else {
+        switchReply = 'No problem, we can continue in English. What would you like to order or change?';
+      }
+
+      await sayWithElevenLabs(gather, switchReply, { rate: '92%', session, callSid });
+
+      // Fallback if no speech detected
+      twiml.redirect('/twilio/assistant');
+
+      session.messages.push({ role: 'assistant', content: switchReply });
+
+      log({ path: 'switch_language', lang: maybeSwitch });
+      return res.type('text/xml').send(twiml.toString());
     }
-
-    await sayWithElevenLabs(gather, switchReply, { rate: '92%', session, callSid });
-
-    // Fallback if no speech detected
-    twiml.redirect('/twilio/assistant');
-
-    session.messages.push({ role: 'assistant', content: switchReply });
-
-    log({ path: 'switch_language', lang: maybeSwitch });
-    return res.type('text/xml').send(twiml.toString());
   }
 
-  // === Language question handler ===
+  // === Language question handler (SKIP for CPA agents) ===
   const { findMenuItem } = require('../lib/router');
-  if (isLanguageQuestion(speech) || (mentionsLanguageWords(speech) && !findMenuItem(speech))) {
+  if (!isCPAAgent && (isLanguageQuestion(speech) || (mentionsLanguageWords(speech) && !findMenuItem(speech)))) {
     const gather = twiml.gather(gatherOpts(session));
     let reply;
     if (session.langKey === 'es') {
@@ -555,8 +568,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // === Check cache first ===
-  const cached = getCachedResponse(speech, session.langKey);
+  // === Check cache first (SKIP for CPA agents - cache is restaurant-specific) ===
+  const cached = !isCPAAgent ? getCachedResponse(speech, session.langKey) : null;
   if (cached) {
     MetricsCollector.recordCacheHit(callSid, true);
 
@@ -646,9 +659,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     convSM.transition('SLOT_COLLECTION');
   }
 
-  // === Fast router (English only) ===
+  // === Fast router (English only, SKIP for CPA agents) ===
   let quick = null;
-  if (FAST_ROUTER_ENABLED && session.langKey === 'en') {
+  if (!isCPAAgent && FAST_ROUTER_ENABLED && session.langKey === 'en') {
     quick = fastRoute(speech, session.order);
     if (!quick) {
       const missing = nextMissingSlot(session.order);
@@ -734,9 +747,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Get conversation context for slot-aware prompting
   const conversationContext = convSM.getConversationContext();
 
-  // NEW: CPA Agent - Check guardrails before proceeding
-  const isCPAAgent = session?.tenantSettings?.agent_template_key === 'cpa' || session?.tenant?.agent_template_key === 'cpa';
-
+  // NEW: CPA Agent - Check guardrails before proceeding (uses isCPAAgent defined earlier)
   if (isCPAAgent) {
     const cpaFlowHandler = require('../lib/cpa-flow-handler');
 
