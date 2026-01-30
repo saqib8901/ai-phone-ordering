@@ -123,7 +123,11 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
   // Merge collected data
   Object.assign(flow.collectedData, collectedData);
 
-  console.log(`[CPA Flow] Appointment step: ${flow.step}, attempt: ${flow.attemptCount}`);
+  // Track conversation turns in this step
+  flow.turnsInStep = (flow.turnsInStep || 0) + 1;
+
+  console.log(`[CPA Flow] Appointment step: ${flow.step}, attempt: ${flow.attemptCount}, turn: ${flow.turnsInStep}`);
+  console.log(`[CPA Flow] Collected data so far:`, JSON.stringify(flow.collectedData));
 
   // Step 1: Check availability
   if (flow.step === 'check_availability') {
@@ -168,7 +172,7 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
             flow.earliestSlot = slots[0];
             console.log('[CPA Flow] Earliest available slot:', flow.earliestSlot);
           } else {
-            console.log('[CPA Flow] No available slots found - will offer message flow');
+            console.log('[CPA Flow] No available slots found - continuing without calendar validation');
           }
         } else {
           console.log('[CPA Flow] GHL calendar check skipped (not configured or disabled)');
@@ -180,13 +184,22 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
         // Don't block the flow - continue without calendar data
         flow.availableSlots = [];
         flow.availabilityChecked = true;
+        flow.calendarCheckFailed = true;
       }
     }
 
-    // AI should have checked and offered a slot
-    // Wait for user to accept or request different time
-    if (collectedData.preferred_date || collectedData.preferred_time) {
+    // Move to collect_info if:
+    // 1. User provided date/time preference, OR
+    // 2. User provided ANY info (name, phone, etc.), OR
+    // 3. We've been in this step for 2+ turns (user has had a chance to respond)
+    const hasAnyCollectedData = Object.keys(flow.collectedData).length > 0;
+    const hasDateTimePreference = collectedData.preferred_date || collectedData.preferred_time;
+    const stuckTooLong = flow.turnsInStep >= 2 && flow.availabilityChecked;
+
+    if (hasDateTimePreference || hasAnyCollectedData || stuckTooLong) {
+      console.log(`[CPA Flow] Moving to collect_info (hasDateTime: ${hasDateTimePreference}, hasAnyData: ${hasAnyCollectedData}, stuckTooLong: ${stuckTooLong})`);
       flow.step = 'collect_info';
+      flow.turnsInStep = 0; // Reset turn counter for new step
     }
   }
 
