@@ -22,7 +22,7 @@ services:
       - key: HOSPITALITY_STYLE
         value: cheerful
       - key: OPENAI_TIMEOUT_MS
-        value: 5000
+        value: 8000
       - key: BUSY_MODE
         value: normal
       # IMPORTANT: Add these in Render dashboard as they're secrets

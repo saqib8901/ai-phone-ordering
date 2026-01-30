@@ -836,7 +836,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Handle timeout
   if (result?.timeout) {
     const gather = twiml.gather(gatherOpts(session));
-    const hedge = repairLine();
+    // Use CPA-appropriate message for CPA agents
+    const hedge = isCPAAgent
+      ? "One moment please, I'm processing that."
+      : repairLine();
     await sayWithElevenLabs(gather, hedge, { session, callSid });
 
     // Fallback if no speech detected
@@ -849,7 +852,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Handle error
   if (result?.error) {
     const gather = twiml.gather(gatherOpts(session));
-    const errorReply = "I'm having a bit of trouble. Could you repeat that?";
+    const errorReply = isCPAAgent
+      ? "I didn't quite catch that. Could you repeat it?"
+      : "I'm having a bit of trouble. Could you repeat that?";
     await sayWithElevenLabs(gather, errorReply, { session, callSid });
 
     // Fallback if no speech detected
