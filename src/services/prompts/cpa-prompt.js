@@ -19,15 +19,24 @@ function getCPAPrompt(session, conversationContext = {}) {
     `${msg.role === 'user' ? 'User' : 'AI'}: ${msg.content}`
   ).join('\n');
 
-  // Build a focused prompt based on current state
+  // Build state context
   let stateContext = '';
-  if (flow.step === 'collect_info') {
+
+  // Available slots info
+  if (flow.earliestSlot && flow.step === 'check_availability') {
+    const slot = flow.earliestSlot;
+    // Format the slot nicely
+    const date = new Date(slot.startTime || slot.time);
+    const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    stateContext = `AVAILABLE SLOTS: Earliest is ${dateStr} at ${timeStr}. Offer this to the caller!`;
+  } else if (flow.step === 'collect_info') {
     const have = Object.keys(collectedData).filter(k => collectedData[k]).join(', ') || 'nothing yet';
     const need = [];
     if (!collectedData.first_name) need.push('first_name');
     if (!collectedData.last_name) need.push('last_name');
     if (!collectedData.phone) need.push('phone');
-    stateContext = `COLLECTING INFO. Have: ${have}. Still need: ${need.join(', ') || 'all core info collected'}.`;
+    stateContext = `COLLECTING INFO. Have: ${have}. Need: ${need.join(', ') || 'ready to confirm'}.`;
   }
 
   return `You are a receptionist for ${tenantName} CPA Firm. Be brief and professional.
@@ -42,7 +51,7 @@ RULES:
 ${stateContext}
 
 FLOWS:
-1. APPOINTMENT: Ask for day/time → collect name → collect phone → confirm → book
+1. APPOINTMENT: Offer earliest slot → if accepted, collect name → phone → confirm → book
 2. INQUIRY: "No one available. Leave a message?" → if yes, collect info
 3. MESSAGE: Collect name, phone, reason → confirm → end
 
@@ -67,6 +76,18 @@ function getCPAFastResponse(speech, session) {
   const flow = session?.cpaAppointmentFlow || {};
   const collectedData = flow.collectedData || {};
 
+  // Helper to format earliest slot
+  const getSlotOffer = () => {
+    if (flow.earliestSlot) {
+      const slot = flow.earliestSlot;
+      const date = new Date(slot.startTime || slot.time);
+      const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+      const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      return `The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`;
+    }
+    return "What day works best for you?";
+  };
+
   // Greeting/appointment intent
   if (/^(hi|hello|hey|good morning|good afternoon)/.test(lower) && !flow.step) {
     return {
@@ -77,8 +98,17 @@ function getCPAFastResponse(speech, session) {
     };
   }
 
-  // Yes to appointment
-  if (/^(yes|yeah|yep|sure|okay|ok|please|i want|i need|i'd like)/.test(lower) && !flow.step) {
+  // Yes to appointment - OFFER AVAILABLE SLOT if we have one
+  if (/^(yes|yeah|yep|sure|okay|ok|please|i want|i need|i'd like|appointment|schedule|book)/.test(lower) && (!flow.step || flow.step === 'check_availability')) {
+    // If we have slots, offer the earliest one
+    if (flow.earliestSlot) {
+      return {
+        reply: getSlotOffer(),
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
     return {
       reply: "Great! What day works best for you?",
       mode: "general",
@@ -87,8 +117,22 @@ function getCPAFastResponse(speech, session) {
     };
   }
 
-  // Day/time mentioned
-  if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening|\d{1,2}(:\d{2})?\s*(am|pm)?)\b/i.test(lower) && flow.step === 'check_availability') {
+  // User asks about availability/slots
+  if (/\b(what|when|available|availability|slots?|openings?|times?)\b/i.test(lower) && (!flow.step || flow.step === 'check_availability')) {
+    if (flow.earliestSlot) {
+      return {
+        reply: getSlotOffer(),
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+    // No slots - let OpenAI handle this
+    return null;
+  }
+
+  // Day/time mentioned - user accepting/suggesting a time
+  if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening|\d{1,2}(:\d{2})?\s*(am|pm)?|that works|sounds good|perfect|yes)\b/i.test(lower) && flow.step === 'check_availability') {
     const dateMatch = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/i);
     const timeMatch = lower.match(/\b(\d{1,2}(:\d{2})?\s*(am|pm)?|morning|afternoon|evening)\b/i);
     return {
@@ -96,7 +140,7 @@ function getCPAFastResponse(speech, session) {
       mode: "general",
       intent: "appointment",
       collected_data: {
-        preferred_date: dateMatch ? dateMatch[0] : null,
+        preferred_date: dateMatch ? dateMatch[0] : (flow.earliestSlot?.date || null),
         preferred_time: timeMatch ? timeMatch[0] : null
       }
     };

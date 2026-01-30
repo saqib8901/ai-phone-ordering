@@ -190,14 +190,23 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
 
     // Move to collect_info if:
     // 1. User provided date/time preference, OR
-    // 2. User provided ANY info (name, phone, etc.), OR
+    // 2. User provided REAL info (non-null, non-empty values), OR
     // 3. We've been in this step for 2+ turns (user has had a chance to respond)
-    const hasAnyCollectedData = Object.keys(flow.collectedData).length > 0;
+
+    // Only count non-empty, non-null values as real data
+    const realDataKeys = Object.keys(flow.collectedData).filter(k => {
+      const val = flow.collectedData[k];
+      return val !== null && val !== '' && val !== undefined;
+    });
+    const hasRealCollectedData = realDataKeys.length > 0;
+
     const hasDateTimePreference = collectedData.preferred_date || collectedData.preferred_time;
     const stuckTooLong = flow.turnsInStep >= 2 && flow.availabilityChecked;
 
-    if (hasDateTimePreference || hasAnyCollectedData || stuckTooLong) {
-      console.log(`[CPA Flow] Moving to collect_info (hasDateTime: ${hasDateTimePreference}, hasAnyData: ${hasAnyCollectedData}, stuckTooLong: ${stuckTooLong})`);
+    console.log(`[CPA Flow] Check: hasDateTime=${hasDateTimePreference}, hasRealData=${hasRealCollectedData} (${realDataKeys.join(',')}), stuckTooLong=${stuckTooLong}`);
+
+    if (hasDateTimePreference || hasRealCollectedData || stuckTooLong) {
+      console.log(`[CPA Flow] Moving to collect_info`);
       flow.step = 'collect_info';
       flow.turnsInStep = 0; // Reset turn counter for new step
     }
