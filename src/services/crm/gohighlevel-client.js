@@ -111,10 +111,16 @@ class GoHighLevelClient extends BaseCRMClient {
         return [];
       }
 
+      // Convert dates to Unix timestamps (milliseconds) - GHL API requirement
+      const startTimestamp = new Date(startDate).getTime();
+      const endTimestamp = new Date(endDate).getTime();
+
+      console.log(`[GHL] Using timestamps: start=${startTimestamp}, end=${endTimestamp}`);
+
       // GoHighLevel API v2: Get available slots for calendar
       const params = {
-        startDate: startDate,
-        endDate: endDate
+        startDate: startTimestamp,
+        endDate: endTimestamp
       };
 
       const response = await this.axios.get(`/calendars/${calendarId}/free-slots`, { params });
