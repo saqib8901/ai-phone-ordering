@@ -102,9 +102,12 @@ RESPONSE FORMAT (JSON only):
     "first_name": "ONLY if caller said their first name, else null",
     "last_name": "ONLY if caller said their last name, else null",
     "phone": "ONLY if caller said a 10-digit number, else null",
+    "email": "ONLY if caller said an email address, else null",
     "confirmed": false
   }
 }
+
+IMPORTANT: Do NOT confirm appointment until you have ALL of: first name, last name, phone, AND email.
 
 ${recentHistory ? `CONVERSATION:\n${recentHistory}\n` : ''}
 Respond with JSON only.`;
@@ -298,8 +301,24 @@ function getCPAFastResponse(speech, session) {
     if (emailMatch) {
       const email = emailMatch[1].toLowerCase();
       const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
+
+      // Include appointment date/time in confirmation
+      let appointmentInfo = '';
+      if (collectedData.preferred_time) {
+        const apptDate = new Date(collectedData.preferred_time);
+        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+        appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
+      } else if (flow.earliestSlot) {
+        const slot = flow.earliestSlot;
+        const apptDate = new Date(slot.startTime || slot.time);
+        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+        appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
+      }
+
       return {
-        reply: `Perfect! Let me confirm: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}, ${email}. Is that all correct?`,
+        reply: `Perfect! Let me confirm: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}, ${email}${appointmentInfo}. Is that all correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: email }
@@ -317,8 +336,22 @@ function getCPAFastResponse(speech, session) {
   if (collectedData.first_name && collectedData.last_name && collectedData.phone && collectedData.email) {
     // Yes to confirmation
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
+      // Format the appointment time from user's selected slot (preferred_time) or earliest slot
+      let appointmentInfo = '';
+      if (collectedData.preferred_time) {
+        const apptDate = new Date(collectedData.preferred_time);
+        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+        appointmentInfo = ` for ${dateStr} at ${timeStr}`;
+      } else if (flow.earliestSlot) {
+        const slot = flow.earliestSlot;
+        const apptDate = new Date(slot.startTime || slot.time);
+        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+        appointmentInfo = ` for ${dateStr} at ${timeStr}`;
+      }
       return {
-        reply: "Perfect! Your appointment is booked. You'll receive a confirmation shortly. Thanks for calling Ahad and C O!",
+        reply: `Perfect! Your appointment${appointmentInfo} is booked. You'll receive a confirmation shortly. Thanks for calling Ahad and C O!`,
         mode: "general",
         intent: "appointment",
         collected_data: { confirmed: true }
@@ -331,7 +364,7 @@ function getCPAFastResponse(speech, session) {
         reply: "I apologize. Let me get your information again. What's your first name?",
         mode: "general",
         intent: "appointment",
-        collected_data: { first_name: null, last_name: null, phone: null }  // Reset
+        collected_data: { first_name: null, last_name: null, phone: null, email: null }  // Reset
       };
     }
   }
