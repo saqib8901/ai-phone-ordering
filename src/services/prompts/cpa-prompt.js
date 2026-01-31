@@ -1,6 +1,10 @@
 /**
- * CPA Agent System Prompt - Simplified for Speed
+ * CPA Agent System Prompt
+ *
+ * A natural, human-like receptionist for Ahad and Co CPA Firm
  */
+
+const { getBusinessHoursSummary } = require('../../lib/business-hours');
 
 /**
  * Build CPA agent system prompt
@@ -13,58 +17,99 @@ function getCPAPrompt(session, conversationContext = {}) {
   const flow = session?.cpaAppointmentFlow || {};
   const collectedData = flow.collectedData || {};
 
-  // Only include last 4 messages to reduce tokens
-  const messages = session?.messages || [];
-  const recentHistory = messages.slice(-4).map(msg =>
-    `${msg.role === 'user' ? 'User' : 'AI'}: ${msg.content}`
-  ).join('\n');
+  // Get business hours from settings or use default
+  let businessHours = 'Monday through Friday, 10 AM to 6 PM';
+  if (session?.tenantId) {
+    try {
+      const hoursSummary = getBusinessHoursSummary(session.tenantId);
+      if (hoursSummary && !hoursSummary.includes('not configured')) {
+        businessHours = hoursSummary;
+      }
+    } catch (e) {
+      // Use default
+    }
+  }
 
-  // Build state context
-  let stateContext = '';
+  // Build conversation state info
+  let stateInfo = '';
 
-  // Available slots info
-  if (flow.earliestSlot && flow.step === 'check_availability') {
+  if (flow.earliestSlot) {
     const slot = flow.earliestSlot;
-    // Format the slot nicely
     const date = new Date(slot.startTime || slot.time);
     const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
     const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    stateContext = `AVAILABLE SLOTS: Earliest is ${dateStr} at ${timeStr}. Offer this to the caller!`;
-  } else if (flow.step === 'collect_info') {
-    const have = Object.keys(collectedData).filter(k => collectedData[k]).join(', ') || 'nothing yet';
-    const need = [];
-    if (!collectedData.first_name) need.push('first_name');
-    if (!collectedData.last_name) need.push('last_name');
-    if (!collectedData.phone) need.push('phone');
-    stateContext = `COLLECTING INFO. Have: ${have}. Need: ${need.join(', ') || 'ready to confirm'}.`;
+    stateInfo = `\n\nAVAILABLE APPOINTMENT: ${dateStr} at ${timeStr}`;
   }
 
-  return `You are a receptionist for ${tenantName} CPA Firm. Be brief and professional.
+  // What we've collected so far
+  const collected = [];
+  if (collectedData.first_name) collected.push(`Name: ${collectedData.first_name} ${collectedData.last_name || ''}`);
+  if (collectedData.phone) collected.push(`Phone: ${collectedData.phone}`);
+  if (collectedData.preferred_date) collected.push(`Date: ${collectedData.preferred_date}`);
 
-RULES:
-- Pronounce "Ahad" as "AY-HAD"
-- Hours: Mon-Fri 10AM-6PM
+  const collectedInfo = collected.length > 0 ? `\n\nALREADY HAVE: ${collected.join(', ')}` : '';
+
+  // What we still need
+  const needed = [];
+  if (!collectedData.first_name) needed.push('first name');
+  if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
+  if (!collectedData.phone && collectedData.first_name) needed.push('phone number');
+
+  const neededInfo = needed.length > 0 ? `\nNEED TO ASK FOR: ${needed.join(', ')}` : '';
+
+  // Recent conversation for context
+  const messages = session?.messages || [];
+  const recentHistory = messages.slice(-6).map(msg =>
+    `${msg.role === 'user' ? 'Caller' : 'You'}: ${msg.content}`
+  ).join('\n');
+
+  return `You are a friendly receptionist at ${tenantName}, a professional CPA and tax preparation firm.
+
+PRONUNCIATION: Say "Ahad" as "AY-HAD"
+
+BUSINESS INFO:
+- Hours: ${businessHours}
+- Services: Tax preparation, tax planning, IRS help, bookkeeping
+- Consultations: 15-minute phone appointments
+${stateInfo}${collectedInfo}${neededInfo}
+
+YOUR JOB:
+1. Book appointments - Collect name, then phone number, then confirm
+2. Answer questions - Hours, services, etc.
+3. Take messages - If caller wants to leave one
+
+CRITICAL RULES:
 - Keep responses to 1-2 sentences MAX
 - Ask ONE question at a time
-- Extract names/phone/email from what user says
+- NEVER make up or guess information
+- ONLY extract data the caller actually says
+- If you need their name, ASK FOR IT - don't assume or guess
+- Phone numbers must be 10 digits
+- ONLY offer appointment times from AVAILABLE APPOINTMENT above
+- If caller requests a time not in AVAILABLE APPOINTMENT, say "I'm sorry, we don't have availability then. The earliest I have is [AVAILABLE APPOINTMENT time]. Would that work?"
 
-${stateContext}
-
-FLOWS:
-1. APPOINTMENT: Offer earliest slot → if accepted, collect name → phone → confirm → book
-2. INQUIRY: "No one available. Leave a message?" → if yes, collect info
-3. MESSAGE: Collect name, phone, reason → confirm → end
+CURRENT STATE:
+${needed.length > 0 ? `You need to collect: ${needed.join(', ')}. ASK FOR THE FIRST MISSING ITEM.` : 'All info collected - confirm and book.'}
 
 RESPONSE FORMAT (JSON only):
-{"reply": "your response", "mode": "general", "intent": "appointment|inquiry|message", "collected_data": {"first_name": "...", "last_name": "...", "phone": "...", "email": "...", "preferred_date": "...", "preferred_time": "..."}}
+{
+  "reply": "Your response",
+  "mode": "general",
+  "intent": "appointment",
+  "collected_data": {
+    "first_name": "ONLY if caller said their first name, else null",
+    "last_name": "ONLY if caller said their last name, else null",
+    "phone": "ONLY if caller said a 10-digit number, else null",
+    "confirmed": false
+  }
+}
 
-${recentHistory ? `RECENT:\n${recentHistory}` : ''}
-
-Respond with JSON only. Be fast and direct.`;
+${recentHistory ? `CONVERSATION:\n${recentHistory}\n` : ''}
+Respond with JSON only.`;
 }
 
 /**
- * Fast responses for common CPA patterns - bypass OpenAI
+ * Fast responses for common CPA patterns - bypass OpenAI for speed
  * @param {string} speech - User's speech
  * @param {object} session - Session data
  * @returns {object|null} - Fast response or null to use OpenAI
@@ -75,6 +120,10 @@ function getCPAFastResponse(speech, session) {
   const lower = speech.toLowerCase().trim();
   const flow = session?.cpaAppointmentFlow || {};
   const collectedData = flow.collectedData || {};
+  const step = flow.step || 'initial';
+
+  // Words that are NOT names (used throughout)
+  const notNames = ['yes', 'no', 'hi', 'hello', 'hey', 'sure', 'okay', 'yeah', 'the', 'and', 'for', 'can', 'you', 'my', 'is', 'it', 'this', 'that', 'what', 'how', 'when', 'where', 'who', 'why', 'appointment', 'schedule', 'book', 'tax', 'taxes', 'help', 'need', 'want', 'would', 'like', 'please', 'thanks', 'thank', 'ok', 'great', 'perfect', 'good', 'fine', 'morning', 'afternoon', 'evening', 'today', 'tomorrow', 'calling', 'call'];
 
   // Helper to format earliest slot
   const getSlotOffer = () => {
@@ -83,130 +132,379 @@ function getCPAFastResponse(speech, session) {
       const date = new Date(slot.startTime || slot.time);
       const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
       const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-      return `The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`;
+      return `I have an opening on ${dateStr} at ${timeStr}. Would that work for you?`;
     }
     return "What day works best for you?";
   };
 
-  // Greeting/appointment intent
-  if (/^(hi|hello|hey|good morning|good afternoon)/.test(lower) && !flow.step) {
-    return {
-      reply: "Thanks for calling Ahad and Co CPA Firm. Are you looking to schedule an appointment?",
-      mode: "general",
-      intent: "appointment",
-      collected_data: {}
-    };
-  }
+  // Helper to extract name from speech (used in multiple places)
+  const extractName = (text) => {
+    const namePatterns = [
+      /(?:my name is|i'm|this is|it's|i am|name's|name is)\s+([a-z]+)(?:\s+([a-z]+))?/i,
+      /^([a-z]{2,})\s+([a-z]{2,})$/i,  // Exact: "John Smith"
+      /^([a-z]{2,})$/i  // Exact: Just "John"
+    ];
 
-  // Yes to appointment - OFFER AVAILABLE SLOT if we have one
-  if (/^(yes|yeah|yep|sure|okay|ok|please|i want|i need|i'd like|appointment|schedule|book)/.test(lower) && (!flow.step || flow.step === 'check_availability')) {
-    // If we have slots, offer the earliest one
-    if (flow.earliestSlot) {
-      return {
-        reply: getSlotOffer(),
-        mode: "general",
-        intent: "appointment",
-        collected_data: {}
-      };
-    }
-    return {
-      reply: "Great! What day works best for you?",
-      mode: "general",
-      intent: "appointment",
-      collected_data: {}
-    };
-  }
+    for (const pattern of namePatterns) {
+      const match = text.toLowerCase().match(pattern);
+      if (match && match[1] && match[1].length >= 2) {
+        const firstWord = match[1].toLowerCase();
+        if (notNames.includes(firstWord)) continue;
 
-  // User asks about availability/slots
-  if (/\b(what|when|available|availability|slots?|openings?|times?)\b/i.test(lower) && (!flow.step || flow.step === 'check_availability')) {
-    if (flow.earliestSlot) {
-      return {
-        reply: getSlotOffer(),
-        mode: "general",
-        intent: "appointment",
-        collected_data: {}
-      };
-    }
-    // No slots - let OpenAI handle this
-    return null;
-  }
+        const firstName = match[1].charAt(0).toUpperCase() + match[1].slice(1);
+        let lastName = match[2] ? match[2].charAt(0).toUpperCase() + match[2].slice(1) : null;
 
-  // Day/time mentioned - user accepting/suggesting a time
-  if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening|\d{1,2}(:\d{2})?\s*(am|pm)?|that works|sounds good|perfect|yes)\b/i.test(lower) && flow.step === 'check_availability') {
-    const dateMatch = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/i);
-    const timeMatch = lower.match(/\b(\d{1,2}(:\d{2})?\s*(am|pm)?|morning|afternoon|evening)\b/i);
-    return {
-      reply: "Perfect! Can I get your first name?",
-      mode: "general",
-      intent: "appointment",
-      collected_data: {
-        preferred_date: dateMatch ? dateMatch[0] : (flow.earliestSlot?.date || null),
-        preferred_time: timeMatch ? timeMatch[0] : null
+        // Check if last name is a common word
+        if (lastName && notNames.includes(match[2].toLowerCase())) {
+          lastName = null;
+        }
+
+        return { firstName, lastName };
       }
-    };
-  }
+    }
+    return null;
+  };
 
-  // Name extraction (simple patterns)
-  if (flow.step === 'collect_info' && !collectedData.first_name) {
-    // Try to extract a name
-    const nameMatch = lower.match(/(?:my name is |i'm |this is |it's )?([a-z]+)(?:\s+([a-z]+))?/i);
-    if (nameMatch && nameMatch[1] && nameMatch[1].length > 1) {
-      const firstName = nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1);
-      const lastName = nameMatch[2] ? nameMatch[2].charAt(0).toUpperCase() + nameMatch[2].slice(1) : null;
+  // ============================================================
+  // PRIORITY 0: PROACTIVE NAME EXTRACTION (any step)
+  // If user says "my name is X" or "this is X", extract it now
+  // ============================================================
 
-      if (lastName) {
+  if (!collectedData.first_name) {
+    // Only match explicit name introductions like "my name is X" or "this is X calling"
+    const explicitNameMatch = lower.match(/(?:my name is|this is|i'm|i am)\s+([a-z]+)(?:\s+([a-z]+))?/i);
+    if (explicitNameMatch && explicitNameMatch[1]) {
+      const firstWord = explicitNameMatch[1].toLowerCase();
+      if (!notNames.includes(firstWord)) {
+        const firstName = explicitNameMatch[1].charAt(0).toUpperCase() + explicitNameMatch[1].slice(1);
+        let lastName = explicitNameMatch[2] ? explicitNameMatch[2].charAt(0).toUpperCase() + explicitNameMatch[2].slice(1) : null;
+
+        // Check if last name is a common word
+        if (lastName && notNames.includes(explicitNameMatch[2].toLowerCase())) {
+          lastName = null;
+        }
+
+        // Check if this also contains appointment intent
+        // Note: Don't use \b after tax patterns since "taxes" won't match
+        const hasAppointmentIntent = /\b(appointment|schedule|book|consultation)\b|help.*tax|file.*tax|need.*tax/i.test(lower);
+
+        if (hasAppointmentIntent) {
+          // User said something like "Hi, this is John Smith, I need help with my taxes"
+          if (flow.earliestSlot) {
+            return {
+              reply: `Hi ${firstName}! ${getSlotOffer()}`,
+              mode: "general",
+              intent: "appointment",
+              collected_data: { first_name: firstName, last_name: lastName }
+            };
+          }
+          return {
+            reply: `Hi ${firstName}! I'd be happy to help you schedule a consultation. What day works best for you?`,
+            mode: "general",
+            intent: "appointment",
+            collected_data: { first_name: firstName, last_name: lastName }
+          };
+        }
+
+        // Just the name, no specific intent - ask how to help
         return {
-          reply: "Thanks! What's a good phone number to reach you?",
+          reply: `Hi ${firstName}! How can I help you today?`,
           mode: "general",
           intent: "appointment",
           collected_data: { first_name: firstName, last_name: lastName }
         };
-      } else {
-        return {
-          reply: "And your last name?",
-          mode: "general",
-          intent: "appointment",
-          collected_data: { first_name: firstName }
-        };
       }
     }
   }
 
-  // Phone number extraction
-  if (flow.step === 'collect_info' && collectedData.first_name && !collectedData.phone) {
-    const phoneMatch = speech.match(/\d{3}[-.\s]?\d{3}[-.\s]?\d{4}/);
-    if (phoneMatch) {
-      const phone = phoneMatch[0].replace(/[-.\s]/g, '');
+  // ============================================================
+  // PRIORITY 1: DATA COLLECTION (when in collect_info step)
+  // These patterns MUST be checked first when we need data
+  // ============================================================
+
+  // We need first name - try to extract it
+  if (step === 'collect_info' && !collectedData.first_name) {
+    const extracted = extractName(lower);
+
+    if (extracted) {
+      if (extracted.lastName) {
+        return {
+          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's the best phone number to reach you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { first_name: extracted.firstName, last_name: extracted.lastName }
+        };
+      } else {
+        return {
+          reply: `Thanks ${extracted.firstName}! And your last name?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { first_name: extracted.firstName }
+        };
+      }
+    }
+
+    // If we're here and need a name, let OpenAI handle it
+    // DON'T match other patterns - we need the name first
+    return null;
+  }
+
+  // We have first name but need last name
+  if (step === 'collect_info' && collectedData.first_name && !collectedData.last_name) {
+    // Single word response that could be a last name
+    const lastNameMatch = lower.match(/^([a-z]{2,})$/i);
+    const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
+
+    if (lastNameMatch && !notNames.includes(lastNameMatch[1].toLowerCase())) {
+      const lastName = lastNameMatch[1].charAt(0).toUpperCase() + lastNameMatch[1].slice(1);
       return {
-        reply: `Got it. Let me confirm: ${collectedData.first_name} ${collectedData.last_name || ''}, phone ${phone}. Is that correct?`,
+        reply: `Thanks ${collectedData.first_name} ${lastName}! What's the best phone number to reach you?`,
         mode: "general",
         intent: "appointment",
-        collected_data: { phone: phone }
+        collected_data: { last_name: lastName }
+      };
+    }
+
+    // Let OpenAI handle other responses when we need last name
+    return null;
+  }
+
+  // We have name but need phone
+  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
+    // Phone number patterns - look in original speech for digits
+    const phoneMatch = speech.match(/(\d{3})[-.\s]?(\d{3})[-.\s]?(\d{4})/);
+    if (phoneMatch) {
+      const phone = phoneMatch[0].replace(/[-.\s]/g, '');
+      if (phone.length === 10) {
+        const formattedPhone = `${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}`;
+        return {
+          reply: `Got it! Just to confirm: ${collectedData.first_name} ${collectedData.last_name} at ${formattedPhone}. Is that correct?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { phone: phone }
+        };
+      }
+    }
+
+    // Let OpenAI handle other responses when we need phone
+    return null;
+  }
+
+  // ============================================================
+  // PRIORITY 2: CONFIRMATION (when we have all data)
+  // ============================================================
+
+  if (collectedData.first_name && collectedData.last_name && collectedData.phone) {
+    // Yes to confirmation
+    if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
+      return {
+        reply: "Perfect! Your appointment is booked. You'll receive a confirmation shortly. Thanks for calling Ahad and Co!",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { confirmed: true }
+      };
+    }
+
+    // No to confirmation - need to correct
+    if (/^(no|nope|that's not right|wrong|incorrect|not correct)\b/i.test(lower)) {
+      return {
+        reply: "I apologize. Let me get your information again. What's your first name?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { first_name: null, last_name: null, phone: null }  // Reset
       };
     }
   }
 
-  // Yes to confirmation
-  if (/^(yes|yeah|yep|correct|that's right|right)\b/i.test(lower) && collectedData.first_name && collectedData.phone) {
+  // ============================================================
+  // PRIORITY 3: GENERAL QUESTIONS (any time)
+  // ============================================================
+
+  // Hours question
+  if (/\b(hours|open|close|when are you|what time)\b/i.test(lower)) {
     return {
-      reply: "Your appointment is booked. You'll receive a confirmation. Thanks for calling Ahad and Co!",
+      reply: "We're open Monday through Friday, 10 AM to 6 PM. Would you like to schedule a consultation?",
       mode: "general",
-      intent: "appointment",
-      collected_data: { confirmed: true }
+      intent: "inquiry",
+      collected_data: {}
     };
   }
 
-  // Goodbye
-  if (/^(goodbye|bye|thank you|thanks|that's all)\b/i.test(lower)) {
+  // Location question
+  if (/\b(where|location|address|located)\b/i.test(lower)) {
     return {
-      reply: "Thanks for calling Ahad and Co. Goodbye!",
+      reply: "We're a professional CPA firm. Most consultations are done by phone for convenience. Would you like to schedule one?",
+      mode: "general",
+      intent: "inquiry",
+      collected_data: {}
+    };
+  }
+
+  // Services question
+  if (/\b(services|what do you|do you do|offer|provide)\b/i.test(lower)) {
+    return {
+      reply: "We handle individual and business tax preparation, tax planning, and IRS representation. Would you like to schedule a consultation?",
+      mode: "general",
+      intent: "inquiry",
+      collected_data: {}
+    };
+  }
+
+  // ============================================================
+  // PRIORITY 4: INITIAL FLOW (only when step is initial)
+  // ============================================================
+
+  if (step === 'initial' || step === 'check_availability') {
+    // Greetings - ONLY match short, pure greetings (not "hi, I need help with taxes")
+    // Match: "hi", "hello", "hey there", "good morning"
+    // DON'T match: "hi I need help", "hello this is John"
+    if (/^(hi|hello|hey|good morning|good afternoon|good evening)(\s*(there)?)?[.!]?$/i.test(lower)) {
+      return {
+        reply: "Thanks for calling Ahad and Co CPA. How can I help you today?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
+    // Appointment request
+    // Note: Don't use \b after tax patterns since "taxes" won't match
+    if (/\b(appointment|schedule|book|consultation)\b|help.*tax|file.*tax|need.*tax/i.test(lower)) {
+      // Check if user also mentioned a specific date/time that's not available
+      const mentionedSpecificTime = /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|\d{1,2}\s*(am|pm))\b/i.test(lower);
+
+      if (flow.earliestSlot) {
+        const slot = flow.earliestSlot;
+        const date = new Date(slot.startTime || slot.time);
+        const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+        if (mentionedSpecificTime) {
+          // User asked for specific time - acknowledge we don't have it and offer available slot
+          return {
+            reply: `I'm sorry, we don't have availability at that time. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
+            mode: "general",
+            intent: "appointment",
+            collected_data: {}
+          };
+        }
+
+        // Just general appointment request - offer earliest slot
+        return {
+          reply: getSlotOffer(),
+          mode: "general",
+          intent: "appointment",
+          collected_data: {}
+        };
+      }
+      return {
+        reply: "I'd be happy to schedule a consultation. What day works best for you?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
+    // Yes to offered slot
+    if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower) && flow.earliestSlot) {
+      return {
+        reply: "Great! Can I get your first name?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          preferred_date: flow.earliestSlot.date || null,
+          preferred_time: flow.earliestSlot.time || null
+        }
+      };
+    }
+
+    // Day/time mentioned - check against GHL availability
+    if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|morning|afternoon|\d{1,2}\s*(am|pm))\b/i.test(lower)) {
+      // If we have GHL availability, check if requested time is available
+      if (flow.earliestSlot && flow.availableSlots && flow.availableSlots.length > 0) {
+        // User requested a specific time but we have GHL data
+        // Check if any slots match what they asked for
+        const requestedDay = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/i);
+
+        // For now, always redirect to actual earliest slot since we can't match fuzzy dates
+        // The earliest slot IS the first available time
+        const slot = flow.earliestSlot;
+        const date = new Date(slot.startTime || slot.time);
+        const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+        return {
+          reply: `I'm sorry, we don't have availability then. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: {}
+        };
+      }
+
+      // No GHL data - just accept what they said and ask for name
+      const dateMatch = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week)\b/i);
+      const timeMatch = lower.match(/\b(\d{1,2}\s*(am|pm)?|morning|afternoon)\b/i);
+
+      return {
+        reply: "I can help with that. Can I get your first name?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          preferred_date: dateMatch ? dateMatch[0] : null,
+          preferred_time: timeMatch ? timeMatch[0] : null
+        }
+      };
+    }
+
+    // Speak to someone
+    if (/\b(speak to|talk to|real person|someone|human|accountant|cpa)\b/i.test(lower)) {
+      return {
+        reply: "Our CPAs are with clients right now. I can schedule a callback or take a message. Which would you prefer?",
+        mode: "general",
+        intent: "escalation",
+        collected_data: {}
+      };
+    }
+
+    // No / decline
+    if (/^(no|nope|not right now|not today|maybe later|i'm good|no thanks)\b/i.test(lower)) {
+      return {
+        reply: "No problem! Is there anything else I can help you with?",
+        mode: "general",
+        intent: "inquiry",
+        collected_data: {}
+      };
+    }
+  }
+
+  // ============================================================
+  // PRIORITY 5: GOODBYE (any time)
+  // ============================================================
+
+  if (/^(goodbye|bye|thank you|thanks|that's all|have a good|take care)\b/i.test(lower)) {
+    return {
+      reply: "Thanks for calling Ahad and Co. Have a great day!",
       mode: "general",
       intent: "end",
       collected_data: {}
     };
   }
 
-  return null; // Use OpenAI for complex cases
+  // ============================================================
+  // PRIORITY 6: MESSAGE FLOW
+  // ============================================================
+
+  if (/\b(leave.*message|take.*message|message)\b/i.test(lower)) {
+    return {
+      reply: "I'd be happy to take a message. Can I get your name?",
+      mode: "general",
+      intent: "message",
+      collected_data: {}
+    };
+  }
+
+  // No match - let OpenAI handle it
+  return null;
 }
 
 module.exports = {

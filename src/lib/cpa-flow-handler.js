@@ -9,12 +9,89 @@
  */
 
 const { sayWithElevenLabs } = require('./twilio');
-const { parseDateTime, formatDateTime, addDays } = require('./datetime-parser');
 const { isWithinBusinessHours, getBusinessHoursSummary } = require('./business-hours');
 const { checkGuardrails } = require('./security');
 const { isReturningClient } = require('./customers');
 const webhookSender = require('../services/webhook-sender');
 const dbMulti = require('./database-multitenant');
+
+/**
+ * Initialize CPA appointment flow if not already initialized
+ * @param {object} session - Call session
+ * @returns {object} - The appointment flow object
+ */
+function initializeAppointmentFlow(session) {
+  if (!session.cpaAppointmentFlow) {
+    session.cpaAppointmentFlow = {
+      step: 'initial',  // initial → check_availability → collect_info → book
+      collectedData: {},
+      availabilityChecked: false,
+      earliestSlot: null,
+      availableSlots: []
+    };
+  }
+  return session.cpaAppointmentFlow;
+}
+
+/**
+ * Check calendar availability if not already done
+ * @param {object} session - Call session
+ */
+async function checkCalendarAvailability(session) {
+  const flow = initializeAppointmentFlow(session);
+
+  if (flow.availabilityChecked) {
+    return; // Already checked
+  }
+
+  try {
+    const crmService = require('../services/crm');
+    const ghlClient = crmService.getClient(session.tenantId);
+
+    if (ghlClient && session.tenantSettings?.crm_sync_enabled) {
+      console.log('[CPA Flow] Checking GoHighLevel calendar availability...');
+
+      const today = new Date();
+      const endDate = new Date(today);
+      endDate.setDate(endDate.getDate() + 21); // Check 3 weeks ahead
+
+      // Get calendar ID from settings if available
+      let calendarId = null;
+      if (session.tenantSettings?.settings_json) {
+        try {
+          const settingsJson = JSON.parse(session.tenantSettings.settings_json);
+          calendarId = settingsJson.ghl_calendar_id || null;
+        } catch (e) {
+          console.log('[CPA Flow] Could not parse settings_json for calendar ID');
+        }
+      }
+
+      const slots = await ghlClient.checkAvailability(
+        today.toISOString(),
+        endDate.toISOString(),
+        15, // 15-minute consultations for CPA
+        calendarId
+      );
+
+      flow.availableSlots = slots;
+      flow.availabilityChecked = true;
+
+      console.log(`[CPA Flow] Found ${slots.length} available slots in GoHighLevel`);
+
+      // Store earliest slot for AI to offer
+      if (slots.length > 0) {
+        flow.earliestSlot = slots[0];
+        console.log('[CPA Flow] Earliest slot:', flow.earliestSlot);
+      }
+    } else {
+      console.log('[CPA Flow] GHL calendar check skipped (not configured)');
+      flow.availabilityChecked = true;
+    }
+  } catch (err) {
+    console.error('[CPA Flow] Calendar check failed:', err.message);
+    flow.availabilityChecked = true;
+  }
+}
 
 /**
  * Classify user intent from their message
@@ -28,13 +105,13 @@ function classifyIntent(userInput, conversationHistory = []) {
   const lowerInput = userInput.toLowerCase();
 
   // Appointment keywords
-  const appointmentKeywords = ['schedule', 'book', 'appointment', 'consultation', 'meet', 'see you', 'come in', 'visit'];
+  const appointmentKeywords = ['schedule', 'book', 'appointment', 'consultation', 'meet', 'tax help', 'taxes', 'file'];
   if (appointmentKeywords.some(kw => lowerInput.includes(kw))) {
     return 'appointment';
   }
 
   // Escalation/speak to someone keywords
-  const escalationKeywords = ['speak to', 'talk to', 'give me', 'looking for', 'person', 'human', 'real person', 'someone'];
+  const escalationKeywords = ['speak to', 'talk to', 'real person', 'human', 'accountant', 'cpa'];
   if (escalationKeywords.some(kw => lowerInput.includes(kw))) {
     return 'escalation';
   }
@@ -46,24 +123,25 @@ function classifyIntent(userInput, conversationHistory = []) {
   }
 
   // Inquiry keywords
-  const inquiryKeywords = ['question', 'information', 'tell me', 'inquiry', 'ask about', 'services', 'hours', 'price', 'cost'];
+  const inquiryKeywords = ['question', 'information', 'tell me', 'services', 'hours', 'price', 'cost', 'located', 'address'];
   if (inquiryKeywords.some(kw => lowerInput.includes(kw))) {
     return 'inquiry';
   }
 
-  // Check conversation context - if we're already in a flow
+  // Check conversation context - if we're already in a flow, maintain it
   if (conversationHistory.length > 2) {
-    const recentAssistantMessages = conversationHistory
-      .filter(msg => msg.role === 'assistant')
-      .slice(-2)
-      .map(msg => msg.content.toLowerCase());
+    const recentMessages = conversationHistory.slice(-4);
+    const inAppointmentFlow = recentMessages.some(msg =>
+      msg.role === 'assistant' && (
+        msg.content.toLowerCase().includes('appointment') ||
+        msg.content.toLowerCase().includes('consultation') ||
+        msg.content.toLowerCase().includes('first name') ||
+        msg.content.toLowerCase().includes('phone number')
+      )
+    );
 
-    if (recentAssistantMessages.some(msg => msg.includes('appointment') || msg.includes('consultation'))) {
+    if (inAppointmentFlow) {
       return 'appointment';
-    }
-
-    if (recentAssistantMessages.some(msg => msg.includes('message') || msg.includes('call you back'))) {
-      return 'message';
     }
   }
 
@@ -89,14 +167,13 @@ async function handleGuardrails(userInput, twiml, session, callSid) {
 
     twiml.hangup();
 
-    // Log security event
     const security = require('./security');
     security.logSecurityEvent('guardrail_violation', callSid, session.tenantId, guardrailCheck);
 
-    return true; // Violated
+    return true;
   }
 
-  return false; // No violation
+  return false;
 }
 
 /**
@@ -105,46 +182,173 @@ async function handleGuardrails(userInput, twiml, session, callSid) {
  * @param {object} session - Call session
  * @param {string} callSid - Call SID
  * @param {object} aiResponse - Parsed AI response
- * @returns {Promise<boolean>} - True if flow is complete
+ * @returns {Promise<boolean>} - True if flow is complete (booked)
  */
 async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
-  if (!session.cpaAppointmentFlow) {
-    session.cpaAppointmentFlow = {
-      step: 'check_availability',
-      attemptCount: 0,
-      maxAttempts: 4,
-      collectedData: {}
-    };
+  const flow = initializeAppointmentFlow(session);
+  const newData = aiResponse.collected_data || {};
+
+  // Check calendar availability on first call
+  if (!flow.availabilityChecked) {
+    await checkCalendarAvailability(session);
   }
 
+  // Handle correction - when user says no to confirmation, AI resets data
+  // In this case, collected_data will have first_name: null, etc.
+  const isCorrection = newData.first_name === null && flow.collectedData.first_name;
+  if (isCorrection) {
+    console.log('[CPA Flow] Correction detected - resetting collected data');
+    flow.collectedData = {};
+    flow.step = 'collect_info';
+    return false;
+  }
+
+  // Merge new data - ONLY non-null, non-empty values
+  Object.keys(newData).forEach(key => {
+    const val = newData[key];
+    if (val !== null && val !== '' && val !== undefined) {
+      flow.collectedData[key] = val;
+    }
+  });
+
+  const data = flow.collectedData;
+  console.log(`[CPA Flow] Step: ${flow.step}, Data:`, JSON.stringify(data));
+
+  // Determine step based on what we have
+  const hasName = data.first_name && data.last_name;
+  const hasPhone = data.phone;
+  const isConfirmed = data.confirmed === true;
+
+  // Update step
+  if (isConfirmed && hasName && hasPhone) {
+    flow.step = 'book';
+  } else if (hasPhone || (data.first_name && !data.last_name)) {
+    flow.step = 'collect_info';
+  } else if (data.preferred_date || data.preferred_time || data.first_name) {
+    flow.step = 'collect_info';
+  } else if (flow.availabilityChecked) {
+    flow.step = 'check_availability';
+  }
+
+  console.log(`[CPA Flow] Updated step: ${flow.step}`);
+
+  // Book if confirmed
+  if (flow.step === 'book' && !flow.booked) {
+    const success = await bookAppointment(session, callSid);
+    if (success) {
+      flow.booked = true;
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Book appointment and send notifications
+ * @param {object} session - Call session
+ * @param {string} callSid - Call SID
+ * @returns {Promise<boolean>} - True if successful
+ */
+async function bookAppointment(session, callSid) {
   const flow = session.cpaAppointmentFlow;
-  const collectedData = aiResponse.collected_data || {};
+  const data = flow.collectedData;
 
-  // Merge collected data
-  Object.assign(flow.collectedData, collectedData);
+  // Validate required fields
+  if (!data.first_name || !data.phone) {
+    console.error('[CPA Flow] Cannot book - missing required fields');
+    return false;
+  }
 
-  // Track conversation turns in this step
-  flow.turnsInStep = (flow.turnsInStep || 0) + 1;
+  try {
+    const lastName = data.last_name || '';
+    const fullName = `${data.first_name} ${lastName}`.trim();
+    const email = data.email || 'not_provided@placeholder.com';
+    const callReason = data.call_reason || 'Tax Consultation';
+    const referralSource = data.referral_source || 'Phone Call';
 
-  console.log(`[CPA Flow] Appointment step: ${flow.step}, attempt: ${flow.attemptCount}, turn: ${flow.turnsInStep}`);
-  console.log(`[CPA Flow] Collected data so far:`, JSON.stringify(flow.collectedData));
+    console.log(`[CPA Flow] Booking appointment for ${fullName}`);
 
-  // Step 1: Check availability
-  if (flow.step === 'check_availability') {
-    // Check GoHighLevel calendar for available slots (if configured)
-    if (!flow.availabilityChecked) {
+    // Create appointment request in database
+    const appointmentId = dbMulti.createAppointmentRequest({
+      tenantId: session.tenantId,
+      callSid,
+      patientName: fullName,
+      patientPhone: data.phone,
+      serviceType: callReason,
+      preferredDate: data.preferred_date || null,
+      preferredTime: data.preferred_time || null,
+      isEmergency: false,
+      isNewPatient: !data.is_returning_client,
+      additionalNotes: `Referral: ${referralSource}. Email: ${email}`
+    });
+
+    console.log(`[CPA Flow] Created appointment ${appointmentId}`);
+
+    // Send webhook (non-blocking)
+    try {
+      await webhookSender.sendAppointmentBooked(
+        session.tenantId,
+        {
+          first_name: data.first_name,
+          last_name: lastName,
+          phone: data.phone,
+          email: email,
+          service_type: callReason,
+          appointment_date: data.preferred_date,
+          appointment_time: data.preferred_time,
+          is_returning_client: data.is_returning_client || false,
+          referral_source: referralSource
+        },
+        callSid,
+        `Appointment for ${fullName}`
+      );
+    } catch (e) {
+      console.error('[CPA Flow] Webhook failed:', e.message);
+    }
+
+    // Send email (non-blocking)
+    try {
+      const emailService = require('../services/email');
+      let notificationEmail = null;
+
+      if (session.tenantSettings?.settings_json) {
+        try {
+          const settingsJson = JSON.parse(session.tenantSettings.settings_json);
+          notificationEmail = settingsJson.notificationEmail;
+        } catch (e) {}
+      }
+      if (!notificationEmail) {
+        notificationEmail = session.tenantSettings?.email;
+      }
+
+      if (notificationEmail) {
+        await emailService.sendAppointmentNotification({
+          to: notificationEmail,
+          patientName: fullName,
+          patientPhone: data.phone,
+          serviceType: callReason,
+          preferredDate: data.preferred_date,
+          preferredTime: data.preferred_time,
+          isEmergency: false,
+          additionalNotes: `Email: ${email}, Referral: ${referralSource}`
+        });
+        dbMulti.updateAppointmentEmailSent(appointmentId);
+      }
+    } catch (e) {
+      console.error('[CPA Flow] Email failed:', e.message);
+    }
+
+    // Sync to GHL (non-blocking)
+    if (session.tenantSettings?.crm_sync_enabled && session.tenantSettings?.crm_provider === 'gohighlevel') {
       try {
         const crmService = require('../services/crm');
         const ghlClient = crmService.getClient(session.tenantId);
 
-        if (ghlClient && session.tenantSettings?.crm_sync_enabled) {
-          console.log('[CPA Flow] Checking GoHighLevel calendar availability...');
+        if (ghlClient) {
+          console.log('[CPA Flow] Syncing to GHL...');
 
-          const today = new Date();
-          const endDate = new Date(today);
-          endDate.setDate(endDate.getDate() + 21); // Check 3 weeks ahead
-
-          // Get calendar ID from settings if available
+          // Get calendar ID from settings
           let calendarId = null;
           if (session.tenantSettings?.settings_json) {
             try {
@@ -155,238 +359,52 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
             }
           }
 
-          const slots = await ghlClient.checkAvailability(
-            today.toISOString(),
-            endDate.toISOString(),
-            15, // 15-minute consultations for CPA
-            calendarId
-          );
-
-          flow.availableSlots = slots;
-          flow.availabilityChecked = true;
-
-          console.log(`[CPA Flow] Found ${slots.length} available slots in GoHighLevel`);
-
-          // Store earliest slot for AI to offer
-          if (slots.length > 0) {
-            flow.earliestSlot = slots[0];
-            console.log('[CPA Flow] Earliest available slot:', flow.earliestSlot);
-          } else {
-            console.log('[CPA Flow] No available slots found - continuing without calendar validation');
-          }
-        } else {
-          console.log('[CPA Flow] GHL calendar check skipped (not configured or disabled)');
-          flow.availableSlots = [];
-          flow.availabilityChecked = true;
-        }
-      } catch (err) {
-        console.error('[CPA Flow] Calendar availability check failed:', err.message);
-        // Don't block the flow - continue without calendar data
-        flow.availableSlots = [];
-        flow.availabilityChecked = true;
-        flow.calendarCheckFailed = true;
-      }
-    }
-
-    // Move to collect_info if:
-    // 1. User provided date/time preference, OR
-    // 2. User provided REAL info (non-null, non-empty values), OR
-    // 3. We've been in this step for 2+ turns (user has had a chance to respond)
-
-    // Only count non-empty, non-null values as real data
-    const realDataKeys = Object.keys(flow.collectedData).filter(k => {
-      const val = flow.collectedData[k];
-      return val !== null && val !== '' && val !== undefined;
-    });
-    const hasRealCollectedData = realDataKeys.length > 0;
-
-    const hasDateTimePreference = collectedData.preferred_date || collectedData.preferred_time;
-    const stuckTooLong = flow.turnsInStep >= 2 && flow.availabilityChecked;
-
-    console.log(`[CPA Flow] Check: hasDateTime=${hasDateTimePreference}, hasRealData=${hasRealCollectedData} (${realDataKeys.join(',')}), stuckTooLong=${stuckTooLong}`);
-
-    if (hasDateTimePreference || hasRealCollectedData || stuckTooLong) {
-      console.log(`[CPA Flow] Moving to collect_info`);
-      flow.step = 'collect_info';
-      flow.turnsInStep = 0; // Reset turn counter for new step
-    }
-  }
-
-  // Step 2: Collect information
-  if (flow.step === 'collect_info') {
-    // Core required fields - always needed
-    const coreRequired = ['first_name', 'last_name', 'phone'];
-
-    // Optional/conditional fields
-    // - email: nice to have but not blocking
-    // - referral_source: skip for returning clients
-    // - call_reason: can default to "Tax Consultation"
-
-    const coreMissing = coreRequired.filter(field => !flow.collectedData[field]);
-
-    // Check if we have minimum required data
-    const hasMinimumData = coreMissing.length === 0;
-
-    // After many turns, try to book with what we have
-    const tooManyTurns = flow.turnsInStep >= 8;
-
-    if (hasMinimumData || tooManyTurns) {
-      // Set defaults for missing optional fields
-      if (!flow.collectedData.email) {
-        flow.collectedData.email = 'not_provided@placeholder.com';
-      }
-      if (!flow.collectedData.referral_source) {
-        flow.collectedData.referral_source = flow.collectedData.is_returning_client ? 'Returning Client' : 'Not provided';
-      }
-      if (!flow.collectedData.call_reason) {
-        flow.collectedData.call_reason = 'Tax Consultation';
-      }
-
-      console.log(`[CPA Flow] Minimum data collected (hasMin: ${hasMinimumData}, tooManyTurns: ${tooManyTurns}), moving to book`);
-      flow.step = 'book_appointment';
-    }
-  }
-
-  // Step 3: Book appointment
-  if (flow.step === 'book_appointment') {
-    return await bookAppointment(twiml, session, callSid);
-  }
-
-  return false; // Not complete yet
-}
-
-/**
- * Book appointment and send notifications
- * @param {object} twiml - Twilio response object
- * @param {object} session - Call session
- * @param {string} callSid - Call SID
- * @returns {Promise<boolean>} - True if successful
- */
-async function bookAppointment(twiml, session, callSid) {
-  const flow = session.cpaAppointmentFlow;
-  const data = flow.collectedData;
-
-  try {
-    console.log(`[CPA Flow] Booking appointment for ${data.first_name} ${data.last_name}`);
-
-    // Create appointment request in database
-    const appointmentId = dbMulti.createAppointmentRequest({
-      tenantId: session.tenantId,
-      callSid,
-      patientName: `${data.first_name} ${data.last_name}`,
-      patientPhone: data.phone,
-      serviceType: data.call_reason || 'Tax Consultation',
-      preferredDate: data.preferred_date,
-      preferredTime: data.preferred_time,
-      isEmergency: false,
-      isNewPatient: !data.is_returning_client,
-      additionalNotes: `Referral source: ${data.referral_source || 'Unknown'}. Email: ${data.email}`
-    });
-
-    console.log(`[CPA Flow] Created appointment request ${appointmentId}`);
-
-    // Send N8N webhook
-    await webhookSender.sendAppointmentBooked(
-      session.tenantId,
-      {
-        first_name: data.first_name,
-        last_name: data.last_name,
-        phone: data.phone,
-        email: data.email,
-        service_type: data.call_reason || 'Tax Consultation',
-        appointment_date: data.preferred_date,
-        appointment_time: data.preferred_time,
-        is_returning_client: data.is_returning_client || false,
-        referral_source: data.referral_source || 'Unknown',
-        call_reason: data.call_reason
-      },
-      callSid,
-      `Appointment booked for ${data.first_name} ${data.last_name}`
-    );
-
-    // Send email notification (if configured)
-    const emailService = require('../services/email');
-    const notificationEmail = session.tenantSettings?.settings_json
-      ? JSON.parse(session.tenantSettings.settings_json).notificationEmail
-      : session.tenantSettings?.email;
-
-    if (notificationEmail) {
-      await emailService.sendAppointmentNotification({
-        to: notificationEmail,
-        patientName: `${data.first_name} ${data.last_name}`,
-        patientPhone: data.phone,
-        serviceType: data.call_reason || 'Tax Consultation',
-        preferredDate: data.preferred_date,
-        preferredTime: data.preferred_time,
-        isEmergency: false,
-        additionalNotes: `Email: ${data.email}, Referral: ${data.referral_source}`
-      });
-
-      dbMulti.updateAppointmentEmailSent(appointmentId);
-    }
-
-    // Sync appointment to GoHighLevel if configured
-    if (session.tenantSettings?.crm_sync_enabled && session.tenantSettings?.crm_provider === 'gohighlevel') {
-      try {
-        const crmService = require('../services/crm');
-        const ghlClient = crmService.getClient(session.tenantId);
-
-        if (ghlClient) {
-          console.log('[CPA Flow] Syncing appointment to GoHighLevel...');
-
-          // Get or create contact first
           const contactResult = await ghlClient.syncContact({
             firstName: data.first_name,
-            lastName: data.last_name,
+            lastName: lastName,
             phone: data.phone,
-            email: data.email,
+            email: email,
             metadata: {
               source: 'phone_call',
               agentTemplate: 'cpa',
               callSid: callSid,
-              referralSource: data.referral_source || 'Unknown',
-              isReturningClient: data.is_returning_client || false
+              referralSource: referralSource
             }
           });
 
           console.log(`[CPA Flow] GHL contact synced: ${contactResult.contactId}`);
 
-          // Now book the appointment
           await ghlClient.syncAppointment({
             contact: {
               id: contactResult.contactId,
               firstName: data.first_name,
-              lastName: data.last_name,
+              lastName: lastName,
               phone: data.phone,
-              email: data.email
+              email: email
             },
             appointmentData: {
-              serviceType: data.call_reason || 'Tax Consultation',
+              calendarId: calendarId,  // Pass the calendar ID
+              serviceType: callReason,
               preferredDate: data.preferred_date,
               preferredTime: data.preferred_time,
-              preferredDateTime: null, // Will use date/time separately
               isEmergency: false,
               isNewPatient: !data.is_returning_client,
-              notes: `Phone consultation scheduled via AI. Referral source: ${data.referral_source || 'Unknown'}. Call SID: ${callSid}`
+              notes: `AI phone booking. Call: ${callSid}`
             },
             callSid
           });
 
-          console.log('[CPA Flow] Appointment synced to GoHighLevel successfully');
+          console.log('[CPA Flow] GHL sync complete');
         }
-      } catch (ghlErr) {
-        console.error('[CPA Flow] GHL appointment sync failed (non-blocking):', ghlErr.message);
-        // Don't fail the flow - appointment is already saved in local database
-        // User will still get email and N8N notification
+      } catch (e) {
+        console.error('[CPA Flow] GHL sync failed:', e.message);
       }
     }
 
-    // Confirmation message handled by AI
-    flow.booked = true;
     return true;
 
   } catch (err) {
-    console.error('[CPA Flow] Appointment booking failed:', err.message);
+    console.error('[CPA Flow] Booking failed:', err.message);
     return false;
   }
 }
@@ -408,67 +426,52 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
   }
 
   const flow = session.cpaMessageFlow;
-  const collectedData = aiResponse.collected_data || {};
+  const newData = aiResponse.collected_data || {};
 
-  // Merge collected data
-  Object.assign(flow.collectedData, collectedData);
+  // Merge new data - ONLY non-null, non-empty values
+  Object.keys(newData).forEach(key => {
+    const val = newData[key];
+    if (val !== null && val !== '' && val !== undefined) {
+      flow.collectedData[key] = val;
+    }
+  });
 
-  console.log(`[CPA Flow] Message step: ${flow.step}`);
+  console.log(`[CPA Flow] Message data:`, JSON.stringify(flow.collectedData));
 
-  // Check if all required fields collected
-  const required = ['first_name', 'last_name', 'phone', 'email', 'reason'];
-  const missing = required.filter(field => !flow.collectedData[field]);
-
-  if (missing.length === 0 && !flow.confirmed) {
-    // All data collected, AI should confirm
-    return false; // Wait for confirmation
-  }
-
-  if (flow.confirmed) {
-    return await sendMessage(twiml, session, callSid);
-  }
-
-  return false; // Not complete yet
-}
-
-/**
- * Send message notification
- * @param {object} twiml - Twilio response object
- * @param {object} session - Call session
- * @param {string} callSid - Call SID
- * @returns {Promise<boolean>} - True if successful
- */
-async function sendMessage(twiml, session, callSid) {
-  const flow = session.cpaMessageFlow;
   const data = flow.collectedData;
+  const hasName = data.first_name;
+  const hasPhone = data.phone;
+  const isConfirmed = data.confirmed === true;
 
-  try {
-    console.log(`[CPA Flow] Sending message from ${data.first_name} ${data.last_name}`);
+  // Send if confirmed or we have minimum data
+  if ((isConfirmed || (hasName && hasPhone)) && !flow.sent) {
+    try {
+      console.log(`[CPA Flow] Sending message from ${data.first_name}`);
 
-    // Send N8N webhook
-    await webhookSender.sendMessageLeft(
-      session.tenantId,
-      {
-        first_name: data.first_name,
-        last_name: data.last_name,
-        phone: data.phone,
-        email: data.email,
-        reason: data.reason,
-        is_returning_client: isReturningClient(data.phone, session.tenantId)
-      },
-      callSid,
-      `Message from ${data.first_name} ${data.last_name}: ${data.reason}`
-    );
+      await webhookSender.sendMessageLeft(
+        session.tenantId,
+        {
+          first_name: data.first_name,
+          last_name: data.last_name || '',
+          phone: data.phone,
+          email: data.email || '',
+          reason: data.reason || 'Callback requested',
+          is_returning_client: isReturningClient(data.phone, session.tenantId)
+        },
+        callSid,
+        `Message from ${data.first_name}: ${data.reason || 'Callback'}`
+      );
 
-    console.log(`[CPA Flow] Message sent successfully`);
+      flow.sent = true;
+      return true;
 
-    flow.sent = true;
-    return true;
-
-  } catch (err) {
-    console.error('[CPA Flow] Message sending failed:', err.message);
-    return false;
+    } catch (err) {
+      console.error('[CPA Flow] Message failed:', err.message);
+      return false;
+    }
   }
+
+  return false;
 }
 
 /**
@@ -477,19 +480,18 @@ async function sendMessage(twiml, session, callSid) {
  * @param {object} session - Call session
  * @param {string} callSid - Call SID
  * @param {string} intent - 'inquiry' or 'escalation'
- * @returns {Promise<boolean>} - True if offering message
+ * @returns {Promise<boolean>} - True if complete
  */
 async function handleInquiryFlow(twiml, session, callSid, intent) {
   if (!session.cpaInquiryOffered) {
     session.cpaInquiryOffered = true;
-    // AI should offer message flow
-    return false;
   }
-
   return false;
 }
 
 module.exports = {
+  initializeAppointmentFlow,
+  checkCalendarAvailability,
   classifyIntent,
   handleGuardrails,
   handleAppointmentFlow,

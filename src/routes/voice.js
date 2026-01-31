@@ -576,6 +576,17 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // === Check cache first (SKIP for CPA agents - cache is restaurant-specific) ===
   const cached = !isCPAAgent ? getCachedResponse(speech, session.langKey) : null;
 
+  // === CPA Agent - Initialize flow and check calendar early ===
+  if (isCPAAgent) {
+    const cpaFlowHandler = require('../lib/cpa-flow-handler');
+
+    // Initialize the flow (creates session.cpaAppointmentFlow if not exists)
+    cpaFlowHandler.initializeAppointmentFlow(session);
+
+    // Check calendar availability early (non-blocking, caches result)
+    await cpaFlowHandler.checkCalendarAvailability(session);
+  }
+
   // === CPA Fast Response - bypass OpenAI for common patterns ===
   if (isCPAAgent) {
     const { getCPAFastResponse } = require('../services/prompts/cpa-prompt');
@@ -584,21 +595,45 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (fastResponse) {
       console.log(`[CPA Fast] Matched pattern, bypassing OpenAI`);
 
-      // Merge collected data
-      if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
-        session.cpaAppointmentFlow = session.cpaAppointmentFlow || { step: 'check_availability', collectedData: {} };
-        Object.assign(session.cpaAppointmentFlow.collectedData, fastResponse.collected_data);
+      const flow = session.cpaAppointmentFlow;
 
-        // Check if we should book
-        const flowData = session.cpaAppointmentFlow.collectedData;
-        if (flowData.confirmed || (flowData.first_name && flowData.phone)) {
-          session.cpaAppointmentFlow.step = 'book_appointment';
+      // Handle correction - when user says no and AI sends null values to reset
+      if (fastResponse.collected_data &&
+          fastResponse.collected_data.first_name === null &&
+          flow.collectedData.first_name) {
+        console.log('[CPA Fast] Correction detected - resetting data');
+        flow.collectedData = {};
+        flow.step = 'collect_info';
+      } else if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
+        // Merge collected data - ONLY non-null, non-empty values
+        Object.keys(fastResponse.collected_data).forEach(key => {
+          const val = fastResponse.collected_data[key];
+          if (val !== null && val !== '' && val !== undefined) {
+            flow.collectedData[key] = val;
+          }
+        });
+
+        // Update step based on collected data
+        const data = flow.collectedData;
+        if (data.confirmed && data.first_name && data.phone) {
+          flow.step = 'book';
+        } else if (data.first_name || data.preferred_date || data.preferred_time) {
+          flow.step = 'collect_info';
         }
       }
 
       // Set intent for flow handling
       if (fastResponse.intent) {
         session.cpaIntent = fastResponse.intent;
+      }
+
+      // If booking is confirmed, trigger the booking before responding
+      if (flow.step === 'book' && !flow.booked) {
+        const cpaFlowHandler = require('../lib/cpa-flow-handler');
+        const booked = await cpaFlowHandler.handleAppointmentFlow(twiml, session, callSid, { collected_data: {} });
+        if (booked) {
+          flow.booked = true;
+        }
       }
 
       const gather = twiml.gather(gatherOpts(session));
@@ -609,7 +644,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       session.messages.push({ role: 'assistant', content: fastResponse.reply });
       callLogger.logMessage(callSid, 'assistant', fastResponse.reply);
 
-      log({ path: 'cpa_fast_response' });
+      log({ path: 'cpa_fast_response', step: flow.step });
       return res.type('text/xml').send(twiml.toString());
     }
   }
