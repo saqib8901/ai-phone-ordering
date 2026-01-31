@@ -441,24 +441,94 @@ function getCPAFastResponse(speech, session) {
     // Day/time mentioned - check against GHL availability
     if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|morning|afternoon|\d{1,2}\s*(am|pm))\b/i.test(lower)) {
       // If we have GHL availability, check if requested time is available
-      if (flow.earliestSlot && flow.availableSlots && flow.availableSlots.length > 0) {
-        // User requested a specific time but we have GHL data
-        // Check if any slots match what they asked for
-        const requestedDay = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/i);
+      if (flow.availableSlots && flow.availableSlots.length > 0) {
+        // Parse requested day
+        const dayMatch = lower.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\b/i);
+        // Parse requested time (e.g., "3 pm", "3pm", "15", "3")
+        const timeMatch = lower.match(/\b(\d{1,2})\s*(am|pm)?\b/i);
+        const morningAfternoon = lower.match(/\b(morning|afternoon)\b/i);
 
-        // For now, always redirect to actual earliest slot since we can't match fuzzy dates
-        // The earliest slot IS the first available time
-        const slot = flow.earliestSlot;
-        const date = new Date(slot.startTime || slot.time);
-        const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-        const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+        let requestedDay = null;
+        let requestedHour = null;
 
-        return {
-          reply: `I'm sorry, we don't have availability then. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
-          mode: "general",
-          intent: "appointment",
-          collected_data: {}
-        };
+        // Determine the day
+        if (dayMatch) {
+          const dayWord = dayMatch[1].toLowerCase();
+          const now = new Date();
+          const todayDay = now.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
+
+          if (dayWord === 'today') {
+            requestedDay = todayDay;
+          } else if (dayWord === 'tomorrow') {
+            const tomorrow = new Date(now);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            requestedDay = tomorrow.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
+          } else {
+            requestedDay = dayWord;
+          }
+        }
+
+        // Determine the hour
+        if (timeMatch) {
+          let hour = parseInt(timeMatch[1], 10);
+          const ampm = timeMatch[2]?.toLowerCase();
+          if (ampm === 'pm' && hour < 12) hour += 12;
+          if (ampm === 'am' && hour === 12) hour = 0;
+          // If no am/pm specified and hour <= 6, assume PM (business hours)
+          if (!ampm && hour >= 1 && hour <= 6) hour += 12;
+          requestedHour = hour;
+        } else if (morningAfternoon) {
+          // Morning = 10-12, Afternoon = 12-18
+          requestedHour = morningAfternoon[1].toLowerCase() === 'morning' ? 10 : 14;
+        }
+
+        // Search for matching slot
+        let matchingSlot = null;
+        for (const slot of flow.availableSlots) {
+          const slotDate = new Date(slot.startTime || slot.time);
+          const slotDay = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
+          const slotHour = parseInt(slotDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }), 10);
+
+          // Check if day matches (if specified)
+          const dayMatches = !requestedDay || slotDay === requestedDay;
+          // Check if hour matches (if specified) - allow +/- 1 hour flexibility
+          const hourMatches = !requestedHour || (slotHour >= requestedHour - 1 && slotHour <= requestedHour + 1);
+
+          if (dayMatches && hourMatches) {
+            matchingSlot = slot;
+            break;
+          }
+        }
+
+        if (matchingSlot) {
+          // Found a matching slot - offer it
+          const date = new Date(matchingSlot.startTime || matchingSlot.time);
+          const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+          const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+          return {
+            reply: `I have an opening on ${dateStr} at ${timeStr}. Would that work for you?`,
+            mode: "general",
+            intent: "appointment",
+            collected_data: {
+              preferred_date: matchingSlot.date || dateStr,
+              preferred_time: matchingSlot.time || timeStr
+            }
+          };
+        } else {
+          // No matching slot - offer earliest
+          const slot = flow.earliestSlot;
+          const date = new Date(slot.startTime || slot.time);
+          const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+          const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+          return {
+            reply: `I'm sorry, we don't have availability at that time. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
+            mode: "general",
+            intent: "appointment",
+            collected_data: {}
+          };
+        }
       }
 
       // No GHL data - just accept what they said and ask for name
