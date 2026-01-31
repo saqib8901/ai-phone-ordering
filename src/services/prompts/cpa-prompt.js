@@ -476,13 +476,23 @@ function getCPAFastResponse(speech, session) {
 
     // Yes to offered slot
     if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower) && flow.earliestSlot) {
+      // Build proper ISO datetime from slot
+      const slot = flow.earliestSlot;
+      let isoDateTime = null;
+      if (slot.date && slot.time) {
+        // Nested format: combine date "2026-02-05" and time "15:00"
+        isoDateTime = `${slot.date}T${slot.time}:00`;
+      } else if (slot.startTime) {
+        isoDateTime = slot.startTime;
+      }
+
       return {
         reply: "Great! Can I get your first name?",
         mode: "general",
         intent: "appointment",
         collected_data: {
-          preferred_date: flow.earliestSlot.date || null,
-          preferred_time: flow.earliestSlot.time || null
+          preferred_date: slot.date || null,
+          preferred_time: isoDateTime
         }
       };
     }
@@ -551,17 +561,31 @@ function getCPAFastResponse(speech, session) {
 
         if (matchingSlot) {
           // Found a matching slot - offer it
-          const date = new Date(matchingSlot.startTime || matchingSlot.time);
-          const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-          const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+          // Build proper ISO datetime from slot
+          let isoDateTime = null;
+          let dateForDisplay = null;
+          if (matchingSlot.date && matchingSlot.time) {
+            // Nested format: combine date "2026-02-05" and time "15:00"
+            isoDateTime = `${matchingSlot.date}T${matchingSlot.time}:00`;
+            dateForDisplay = new Date(isoDateTime);
+          } else if (matchingSlot.startTime) {
+            isoDateTime = matchingSlot.startTime;
+            dateForDisplay = new Date(matchingSlot.startTime);
+          } else {
+            dateForDisplay = new Date(matchingSlot.time);
+            isoDateTime = matchingSlot.time;
+          }
+
+          const dateStr = dateForDisplay.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+          const timeStr = dateForDisplay.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
           return {
             reply: `I have an opening on ${dateStr} at ${timeStr}. Would that work for you?`,
             mode: "general",
             intent: "appointment",
             collected_data: {
-              preferred_date: matchingSlot.date || dateStr,
-              preferred_time: matchingSlot.time || timeStr
+              preferred_date: matchingSlot.date || null,
+              preferred_time: isoDateTime
             }
           };
         } else {

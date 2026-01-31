@@ -198,22 +198,42 @@ class GoHighLevelClient extends BaseCRMClient {
     try {
       // Parse appointment data
       const serviceType = appointmentData.serviceType || appointmentData.reasonForVisit || 'Consultation';
-      const preferredDate = appointmentData.preferredDate || appointmentData.preferredDateTime;
-      const preferredTime = appointmentData.preferredTime || '09:00';
+      const preferredDate = appointmentData.preferredDate;
+      const preferredTime = appointmentData.preferredTime;
 
-      // Combine date and time
+      // Determine startTime - try multiple formats
       let startTime;
+
+      // Option 1: preferredDateTime is already set
       if (appointmentData.preferredDateTime) {
         startTime = new Date(appointmentData.preferredDateTime).toISOString();
-      } else if (preferredDate && preferredTime) {
-        startTime = new Date(`${preferredDate}T${preferredTime}`).toISOString();
-      } else {
-        // Default to tomorrow at 9 AM
+      }
+      // Option 2: preferredTime is already a full ISO datetime (contains 'T')
+      else if (preferredTime && preferredTime.includes('T')) {
+        const parsed = new Date(preferredTime);
+        if (!isNaN(parsed.getTime())) {
+          startTime = parsed.toISOString();
+        }
+      }
+      // Option 3: Combine date and time (e.g., "2026-02-05" + "15:00")
+      else if (preferredDate && preferredTime) {
+        const combined = `${preferredDate}T${preferredTime}`;
+        const parsed = new Date(combined);
+        if (!isNaN(parsed.getTime())) {
+          startTime = parsed.toISOString();
+        }
+      }
+
+      // Fallback: tomorrow at 9 AM
+      if (!startTime) {
+        console.log('[GHL] No valid time provided, defaulting to tomorrow 9 AM');
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
         tomorrow.setHours(9, 0, 0, 0);
         startTime = tomorrow.toISOString();
       }
+
+      console.log(`[GHL] Booking appointment at: ${startTime}`);
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
