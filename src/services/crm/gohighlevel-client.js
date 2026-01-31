@@ -201,39 +201,49 @@ class GoHighLevelClient extends BaseCRMClient {
       const preferredDate = appointmentData.preferredDate;
       const preferredTime = appointmentData.preferredTime;
 
+      // Helper: Convert Eastern Time to UTC
+      // GHL calendar slots are in Eastern timezone, but API expects UTC
+      const convertEasternToUTC = (dateTimeStr) => {
+        // Append Eastern timezone offset to parse correctly
+        // February is EST (-05:00), summer months are EDT (-04:00)
+        const date = new Date(dateTimeStr);
+        const month = date.getMonth(); // 0-indexed
+        // DST in US: March to November (roughly)
+        const isDST = month >= 2 && month <= 10;
+        const offsetHours = isDST ? 4 : 5;
+
+        // Add offset hours to convert Eastern to UTC
+        date.setHours(date.getHours() + offsetHours);
+        return date.toISOString();
+      };
+
       // Determine startTime - try multiple formats
       let startTime;
 
       // Option 1: preferredDateTime is already set
       if (appointmentData.preferredDateTime) {
-        startTime = new Date(appointmentData.preferredDateTime).toISOString();
+        startTime = convertEasternToUTC(appointmentData.preferredDateTime);
       }
       // Option 2: preferredTime is already a full ISO datetime (contains 'T')
       else if (preferredTime && preferredTime.includes('T')) {
-        const parsed = new Date(preferredTime);
-        if (!isNaN(parsed.getTime())) {
-          startTime = parsed.toISOString();
-        }
+        startTime = convertEasternToUTC(preferredTime);
       }
       // Option 3: Combine date and time (e.g., "2026-02-05" + "15:00")
       else if (preferredDate && preferredTime) {
         const combined = `${preferredDate}T${preferredTime}`;
-        const parsed = new Date(combined);
-        if (!isNaN(parsed.getTime())) {
-          startTime = parsed.toISOString();
-        }
+        startTime = convertEasternToUTC(combined);
       }
 
-      // Fallback: tomorrow at 9 AM
+      // Fallback: tomorrow at 9 AM Eastern
       if (!startTime) {
-        console.log('[GHL] No valid time provided, defaulting to tomorrow 9 AM');
+        console.log('[GHL] No valid time provided, defaulting to tomorrow 9 AM Eastern');
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
-        tomorrow.setHours(9, 0, 0, 0);
+        tomorrow.setHours(9 + 5, 0, 0, 0); // 9 AM Eastern = 2 PM UTC (EST)
         startTime = tomorrow.toISOString();
       }
 
-      console.log(`[GHL] Booking appointment at: ${startTime}`);
+      console.log(`[GHL] Booking appointment at: ${startTime} (converted from Eastern)`);
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
