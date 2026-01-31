@@ -201,20 +201,24 @@ class GoHighLevelClient extends BaseCRMClient {
       const preferredDate = appointmentData.preferredDate;
       const preferredTime = appointmentData.preferredTime;
 
-      // Helper: Convert Eastern Time to UTC
-      // GHL calendar slots are in Eastern timezone, but API expects UTC
-      const convertEasternToUTC = (dateTimeStr) => {
-        // Append Eastern timezone offset to parse correctly
-        // February is EST (-05:00), summer months are EDT (-04:00)
+      // Helper: Format datetime with Eastern timezone offset
+      // GHL calendar slots are in Eastern timezone
+      const formatWithEasternOffset = (dateTimeStr) => {
+        // Parse the datetime (e.g., "2026-02-10T15:00:00")
         const date = new Date(dateTimeStr);
         const month = date.getMonth(); // 0-indexed
         // DST in US: March to November (roughly)
         const isDST = month >= 2 && month <= 10;
-        const offsetHours = isDST ? 4 : 5;
+        const offset = isDST ? '-04:00' : '-05:00';
 
-        // Add offset hours to convert Eastern to UTC
-        date.setHours(date.getHours() + offsetHours);
-        return date.toISOString();
+        // Format as ISO with explicit Eastern offset
+        // Extract date and time parts from the input string
+        const dateMatch = dateTimeStr.match(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+        if (dateMatch) {
+          return `${dateMatch[1]}T${dateMatch[2]}:00${offset}`;
+        }
+        // Fallback: just append offset to input
+        return `${dateTimeStr}${offset}`;
       };
 
       // Determine startTime - try multiple formats
@@ -222,16 +226,16 @@ class GoHighLevelClient extends BaseCRMClient {
 
       // Option 1: preferredDateTime is already set
       if (appointmentData.preferredDateTime) {
-        startTime = convertEasternToUTC(appointmentData.preferredDateTime);
+        startTime = formatWithEasternOffset(appointmentData.preferredDateTime);
       }
       // Option 2: preferredTime is already a full ISO datetime (contains 'T')
       else if (preferredTime && preferredTime.includes('T')) {
-        startTime = convertEasternToUTC(preferredTime);
+        startTime = formatWithEasternOffset(preferredTime);
       }
       // Option 3: Combine date and time (e.g., "2026-02-05" + "15:00")
       else if (preferredDate && preferredTime) {
         const combined = `${preferredDate}T${preferredTime}`;
-        startTime = convertEasternToUTC(combined);
+        startTime = formatWithEasternOffset(combined);
       }
 
       // Fallback: tomorrow at 9 AM Eastern
@@ -239,11 +243,22 @@ class GoHighLevelClient extends BaseCRMClient {
         console.log('[GHL] No valid time provided, defaulting to tomorrow 9 AM Eastern');
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
-        tomorrow.setHours(9 + 5, 0, 0, 0); // 9 AM Eastern = 2 PM UTC (EST)
-        startTime = tomorrow.toISOString();
+        const year = tomorrow.getFullYear();
+        const month = String(tomorrow.getMonth() + 1).padStart(2, '0');
+        const day = String(tomorrow.getDate()).padStart(2, '0');
+        startTime = `${year}-${month}-${day}T09:00:00-05:00`; // 9 AM Eastern
       }
 
-      console.log(`[GHL] Booking appointment at: ${startTime} (converted from Eastern)`);
+      console.log(`[GHL] Booking appointment at: ${startTime} (Eastern timezone)`);
+
+      // Calculate endTime: 15 minutes after start (matching calendar slot duration)
+      // Parse start time and add 15 minutes
+      const startDate = new Date(startTime);
+      const endDate = new Date(startDate.getTime() + 15 * 60 * 1000); // 15 minutes
+      // Format endTime with same offset as startTime
+      const offsetMatch = startTime.match(/([+-]\d{2}:\d{2})$/);
+      const offset = offsetMatch ? offsetMatch[1] : '-05:00';
+      const endTimeStr = endDate.toISOString().replace('Z', '').slice(0, 19) + offset;
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
@@ -251,12 +266,14 @@ class GoHighLevelClient extends BaseCRMClient {
         locationId: this.locationId,
         contactId: contact.contactId || contact.id,
         startTime: startTime,
-        endTime: new Date(new Date(startTime).getTime() + 60 * 60 * 1000).toISOString(), // 1 hour duration
+        endTime: endTimeStr,
         title: serviceType,
         appointmentStatus: 'confirmed',
         address: '', // Optional
         notes: `Booked via AI phone agent\n\nCall SID: ${callSid}\nService: ${serviceType}\nPhone: ${contact.phone || 'N/A'}`
       };
+
+      console.log(`[GHL] Appointment payload:`, JSON.stringify({ startTime, endTime: endTimeStr, calendarId: appointmentPayload.calendarId }));
 
       const response = await this.axios.post('/calendars/events/appointments', appointmentPayload);
 
