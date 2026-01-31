@@ -87,6 +87,7 @@ CRITICAL RULES:
 - ONLY extract data the caller actually says
 - If you need their name, ASK FOR IT - don't assume or guess
 - Phone numbers must be 10 digits
+- When asking for email, ask them to SPELL IT OUT letter by letter for accuracy
 - ONLY offer appointment times from AVAILABLE APPOINTMENT above
 - If caller requests a time not in AVAILABLE APPOINTMENT, say "I'm sorry, we don't have availability then. The earliest I have is [AVAILABLE APPOINTMENT time]. Would that work?"
 
@@ -282,7 +283,7 @@ function getCPAFastResponse(speech, session) {
       const phone = phoneMatch[0].replace(/[-.\s]/g, '');
       if (phone.length === 10) {
         return {
-          reply: `Got it, ${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}. And what's your email address?`,
+          reply: `Got it, ${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}. And what's your email address? Please spell it out for me.`,
           mode: "general",
           intent: "appointment",
           collected_data: { phone: phone }
