@@ -56,6 +56,16 @@ try {
   // Don't exit - CPA features are optional
 }
 
+// Run GHL credentials update migration
+try {
+  const ghlMigration = require('./src/lib/migrations/005_update_ghl_credentials');
+  ghlMigration.run();
+  console.log('[Server] GHL credentials migration completed successfully');
+} catch (err) {
+  console.error('[Server] GHL credentials migration error:', err);
+  // Don't exit - this is just a config update
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
