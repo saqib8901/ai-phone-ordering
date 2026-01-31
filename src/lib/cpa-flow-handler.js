@@ -231,12 +231,13 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
   // Determine step based on what we have
   const hasName = data.first_name && data.last_name;
   const hasPhone = data.phone;
+  const hasEmail = data.email;
   const isConfirmed = data.confirmed === true;
 
-  // Update step
-  if (isConfirmed && hasName && hasPhone) {
+  // Update step - need name, phone, AND email before booking
+  if (isConfirmed && hasName && hasPhone && hasEmail) {
     flow.step = 'book';
-  } else if (hasPhone || (data.first_name && !data.last_name)) {
+  } else if (hasPhone || hasEmail || (data.first_name && !data.last_name)) {
     flow.step = 'collect_info';
   } else if (data.preferred_date || data.preferred_time || data.first_name) {
     flow.step = 'collect_info';

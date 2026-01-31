@@ -45,15 +45,17 @@ function getCPAPrompt(session, conversationContext = {}) {
   const collected = [];
   if (collectedData.first_name) collected.push(`Name: ${collectedData.first_name} ${collectedData.last_name || ''}`);
   if (collectedData.phone) collected.push(`Phone: ${collectedData.phone}`);
+  if (collectedData.email) collected.push(`Email: ${collectedData.email}`);
   if (collectedData.preferred_date) collected.push(`Date: ${collectedData.preferred_date}`);
 
   const collectedInfo = collected.length > 0 ? `\n\nALREADY HAVE: ${collected.join(', ')}` : '';
 
-  // What we still need
+  // What we still need (in order: first name, last name, phone, email)
   const needed = [];
   if (!collectedData.first_name) needed.push('first name');
   if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
-  if (!collectedData.phone && collectedData.first_name) needed.push('phone number');
+  if (!collectedData.phone && collectedData.last_name) needed.push('phone number');
+  if (!collectedData.email && collectedData.phone) needed.push('email address');
 
   const neededInfo = needed.length > 0 ? `\nNEED TO ASK FOR: ${needed.join(', ')}` : '';
 
@@ -74,7 +76,7 @@ BUSINESS INFO:
 ${stateInfo}${collectedInfo}${neededInfo}
 
 YOUR JOB:
-1. Book appointments - Collect name, then phone number, then confirm
+1. Book appointments - Collect: first name → last name → phone number → email → confirm
 2. Answer questions - Hours, services, etc.
 3. Take messages - If caller wants to leave one
 
@@ -276,9 +278,8 @@ function getCPAFastResponse(speech, session) {
     if (phoneMatch) {
       const phone = phoneMatch[0].replace(/[-.\s]/g, '');
       if (phone.length === 10) {
-        const formattedPhone = `${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}`;
         return {
-          reply: `Got it! Just to confirm: ${collectedData.first_name} ${collectedData.last_name} at ${formattedPhone}. Is that correct?`,
+          reply: `Got it, ${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}. And what's your email address?`,
           mode: "general",
           intent: "appointment",
           collected_data: { phone: phone }
@@ -290,11 +291,30 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
+  // We have name and phone but need email
+  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
+    // Email pattern
+    const emailMatch = lower.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
+    if (emailMatch) {
+      const email = emailMatch[1].toLowerCase();
+      const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
+      return {
+        reply: `Perfect! Let me confirm: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}, ${email}. Is that all correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: email }
+      };
+    }
+
+    // Let OpenAI handle other responses when we need email
+    return null;
+  }
+
   // ============================================================
   // PRIORITY 2: CONFIRMATION (when we have all data)
   // ============================================================
 
-  if (collectedData.first_name && collectedData.last_name && collectedData.phone) {
+  if (collectedData.first_name && collectedData.last_name && collectedData.phone && collectedData.email) {
     // Yes to confirmation
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
       return {
