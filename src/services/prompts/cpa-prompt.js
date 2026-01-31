@@ -1,7 +1,7 @@
 /**
  * CPA Agent System Prompt
  *
- * A natural, human-like receptionist for Ahad and Co CPA Firm
+ * A natural, human-like receptionist for Ahad and C O CPA Firm
  */
 
 const { getBusinessHoursSummary } = require('../../lib/business-hours');
@@ -13,7 +13,7 @@ const { getBusinessHoursSummary } = require('../../lib/business-hours');
  * @returns {string} - Complete system prompt
  */
 function getCPAPrompt(session, conversationContext = {}) {
-  const tenantName = session?.tenantName || 'Ahad and Co CPA';
+  const tenantName = session?.tenantName || 'Ahad and C O CPA';
   const flow = session?.cpaAppointmentFlow || {};
   const collectedData = flow.collectedData || {};
 
@@ -318,7 +318,7 @@ function getCPAFastResponse(speech, session) {
     // Yes to confirmation
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
       return {
-        reply: "Perfect! Your appointment is booked. You'll receive a confirmation shortly. Thanks for calling Ahad and Co!",
+        reply: "Perfect! Your appointment is booked. You'll receive a confirmation shortly. Thanks for calling Ahad and C O!",
         mode: "general",
         intent: "appointment",
         collected_data: { confirmed: true }
@@ -380,7 +380,7 @@ function getCPAFastResponse(speech, session) {
     // DON'T match: "hi I need help", "hello this is John"
     if (/^(hi|hello|hey|good morning|good afternoon|good evening)(\s*(there)?)?[.!]?$/i.test(lower)) {
       return {
-        reply: "Thanks for calling Ahad and Co CPA. How can I help you today?",
+        reply: "Thanks for calling Ahad and C O CPA. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?",
         mode: "general",
         intent: "appointment",
         collected_data: {}
@@ -503,7 +503,7 @@ function getCPAFastResponse(speech, session) {
 
   if (/^(goodbye|bye|thank you|thanks|that's all|have a good|take care)\b/i.test(lower)) {
     return {
-      reply: "Thanks for calling Ahad and Co. Have a great day!",
+      reply: "Thanks for calling Ahad and C O. Have a great day!",
       mode: "general",
       intent: "end",
       collected_data: {}
