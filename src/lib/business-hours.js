@@ -44,10 +44,10 @@ function isWithinBusinessHours(tenantId, datetime, timezone = 'America/New_York'
 
   const date = datetime instanceof Date ? datetime : new Date(datetime);
 
-  // Get day of week (0 = Sunday, 1 = Monday, etc.)
-  const dayOfWeek = date.getDay();
-  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  const dayName = dayNames[dayOfWeek];
+  // Get day of week in the tenant's timezone (not UTC!)
+  // This is critical because server runs in UTC
+  const dayInTZ = date.toLocaleDateString('en-US', { timeZone: timezone, weekday: 'long' }).toLowerCase();
+  const dayName = dayInTZ;
 
   const dayHours = hours[dayName];
 
@@ -71,13 +71,17 @@ function isWithinBusinessHours(tenantId, datetime, timezone = 'America/New_York'
     return false;
   }
 
-  // Parse time from HH:MM format
-  const currentTime = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  // Convert to the tenant's timezone (default Eastern) to compare correctly
+  // This is critical because the server runs in UTC
+  const options = { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false };
+  const timeInTZ = date.toLocaleTimeString('en-US', options);
+  // toLocaleTimeString returns "14:30" format
+  const currentTime = timeInTZ;
 
   // Simple string comparison works for HH:MM format (e.g., "10:00" < "14:30")
   const isOpen = currentTime >= openTime && currentTime < closeTime;
 
-  console.log(`[Business Hours] Tenant ${tenantId}, ${dayName} ${currentTime}: ${isOpen ? 'OPEN' : 'CLOSED'} (hours: ${openTime}-${closeTime})`);
+  console.log(`[Business Hours] Tenant ${tenantId}, ${dayName} ${currentTime} ${timezone}: ${isOpen ? 'OPEN' : 'CLOSED'} (hours: ${openTime}-${closeTime})`);
 
   return isOpen;
 }
