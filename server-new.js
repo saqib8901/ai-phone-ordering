@@ -66,6 +66,16 @@ try {
   // Don't exit - this is just a config update
 }
 
+// Run N8N webhook configuration migration
+try {
+  const n8nMigration = require('./src/lib/migrations/006_configure_n8n_webhook');
+  n8nMigration.run();
+  console.log('[Server] N8N webhook migration completed successfully');
+} catch (err) {
+  console.error('[Server] N8N webhook migration error:', err);
+  // Don't exit - webhooks are optional
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
