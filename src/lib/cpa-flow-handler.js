@@ -73,15 +73,29 @@ async function checkCalendarAvailability(session) {
         calendarId
       );
 
-      flow.availableSlots = slots;
+      console.log(`[CPA Flow] GHL returned ${slots.length} slots, filtering by business hours...`);
+
+      // Filter slots to only include those within business hours
+      const filteredSlots = slots.filter(slot => {
+        const slotTime = new Date(slot.startTime || slot.time);
+        const withinHours = isWithinBusinessHours(session.tenantId, slotTime);
+        if (!withinHours) {
+          console.log(`[CPA Flow] Filtering out slot at ${slotTime.toISOString()} - outside business hours`);
+        }
+        return withinHours;
+      });
+
+      flow.availableSlots = filteredSlots;
       flow.availabilityChecked = true;
 
-      console.log(`[CPA Flow] Found ${slots.length} available slots in GoHighLevel`);
+      console.log(`[CPA Flow] After filtering: ${filteredSlots.length} slots within business hours`);
 
       // Store earliest slot for AI to offer
-      if (slots.length > 0) {
-        flow.earliestSlot = slots[0];
-        console.log('[CPA Flow] Earliest slot:', flow.earliestSlot);
+      if (filteredSlots.length > 0) {
+        flow.earliestSlot = filteredSlots[0];
+        console.log('[CPA Flow] Earliest slot within business hours:', flow.earliestSlot);
+      } else {
+        console.log('[CPA Flow] No slots available within business hours');
       }
     } else {
       console.log('[CPA Flow] GHL calendar check skipped (not configured)');
