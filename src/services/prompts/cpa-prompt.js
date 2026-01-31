@@ -36,8 +36,8 @@ function getCPAPrompt(session, conversationContext = {}) {
   if (flow.earliestSlot) {
     const slot = flow.earliestSlot;
     const date = new Date(slot.startTime || slot.time);
-    const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-    const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+    const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
     stateInfo = `\n\nAVAILABLE APPOINTMENT: ${dateStr} at ${timeStr}`;
   }
 
@@ -125,13 +125,13 @@ function getCPAFastResponse(speech, session) {
   // Words that are NOT names (used throughout)
   const notNames = ['yes', 'no', 'hi', 'hello', 'hey', 'sure', 'okay', 'yeah', 'the', 'and', 'for', 'can', 'you', 'my', 'is', 'it', 'this', 'that', 'what', 'how', 'when', 'where', 'who', 'why', 'appointment', 'schedule', 'book', 'tax', 'taxes', 'help', 'need', 'want', 'would', 'like', 'please', 'thanks', 'thank', 'ok', 'great', 'perfect', 'good', 'fine', 'morning', 'afternoon', 'evening', 'today', 'tomorrow', 'calling', 'call'];
 
-  // Helper to format earliest slot
+  // Helper to format earliest slot (use Eastern timezone for display)
   const getSlotOffer = () => {
     if (flow.earliestSlot) {
       const slot = flow.earliestSlot;
       const date = new Date(slot.startTime || slot.time);
-      const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-      const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+      const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
       return `I have an opening on ${dateStr} at ${timeStr}. Would that work for you?`;
     }
     return "What day works best for you?";
@@ -376,8 +376,8 @@ function getCPAFastResponse(speech, session) {
       if (flow.earliestSlot) {
         const slot = flow.earliestSlot;
         const date = new Date(slot.startTime || slot.time);
-        const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-        const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
         if (mentionedSpecificTime) {
           // User asked for specific time - acknowledge we don't have it and offer available slot
@@ -430,8 +430,8 @@ function getCPAFastResponse(speech, session) {
         // The earliest slot IS the first available time
         const slot = flow.earliestSlot;
         const date = new Date(slot.startTime || slot.time);
-        const dateStr = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-        const timeStr = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
         return {
           reply: `I'm sorry, we don't have availability then. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
