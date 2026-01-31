@@ -296,8 +296,24 @@ function getCPAFastResponse(speech, session) {
 
   // We have name and phone but need email
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
+    // Normalize speech-to-text email: "test one at gmail dot com" -> "test1@gmail.com"
+    let normalizedEmail = lower
+      .replace(/\s+at\s+/gi, '@')           // "at" -> @
+      .replace(/\s+dot\s+/gi, '.')          // "dot" -> .
+      .replace(/\bone\b/gi, '1')            // "one" -> 1
+      .replace(/\btwo\b/gi, '2')            // "two" -> 2
+      .replace(/\bthree\b/gi, '3')          // etc.
+      .replace(/\bfour\b/gi, '4')
+      .replace(/\bfive\b/gi, '5')
+      .replace(/\bsix\b/gi, '6')
+      .replace(/\bseven\b/gi, '7')
+      .replace(/\beight\b/gi, '8')
+      .replace(/\bnine\b/gi, '9')
+      .replace(/\bzero\b/gi, '0')
+      .replace(/\s+/g, '');                 // Remove remaining spaces
+
     // Email pattern
-    const emailMatch = lower.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
+    const emailMatch = normalizedEmail.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
     if (emailMatch) {
       const email = emailMatch[1].toLowerCase();
       const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
