@@ -127,16 +127,39 @@ class GoHighLevelClient extends BaseCRMClient {
 
       console.log(`[GHL] Raw API response:`, JSON.stringify(response.data).substring(0, 500));
 
+      // Helper: Add timezone to slot if missing
+      const normalizeSlotWithTimezone = (slot) => {
+        // If slot is already an object with startTime containing timezone, return as-is
+        if (slot && typeof slot === 'object' && slot.startTime) {
+          if (slot.startTime.match(/[+-]\d{2}:\d{2}$/)) {
+            return slot; // Already has timezone
+          }
+          // startTime exists but no timezone - add it
+          const date = new Date(slot.startTime);
+          if (!isNaN(date.getTime())) {
+            const month = date.getMonth();
+            const isDST = month >= 2 && month <= 10;
+            const tzOffset = isDST ? '-04:00' : '-05:00';
+            return {
+              ...slot,
+              startTime: slot.startTime.replace(/Z$/, '') + tzOffset
+            };
+          }
+        }
+        // If slot is a string (time like "10:00" or datetime), can't normalize without date context
+        return slot;
+      };
+
       // Handle various response formats from GHL API
       let slots = [];
       if (Array.isArray(response.data)) {
-        slots = response.data;
+        slots = response.data.map(normalizeSlotWithTimezone);
       } else if (response.data && Array.isArray(response.data.slots)) {
-        slots = response.data.slots;
+        slots = response.data.slots.map(normalizeSlotWithTimezone);
       } else if (response.data && Array.isArray(response.data.availableSlots)) {
-        slots = response.data.availableSlots;
+        slots = response.data.availableSlots.map(normalizeSlotWithTimezone);
       } else if (response.data && Array.isArray(response.data.freeSlots)) {
-        slots = response.data.freeSlots;
+        slots = response.data.freeSlots.map(normalizeSlotWithTimezone);
       } else if (response.data && typeof response.data === 'object') {
         // Handle nested date format: {"2026-02-05": {"slots": [...]}, "2026-02-10": {"slots": [...]}}
         const dateKeys = Object.keys(response.data).filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key));
@@ -175,10 +198,18 @@ class GoHighLevelClient extends BaseCRMClient {
                   return null;
                 }
 
+                // Determine timezone offset for Eastern time
+                // GHL slots are in Eastern timezone
+                const slotDate = new Date(`${dateKey}T12:00:00`);
+                const month = slotDate.getMonth();
+                // DST in US: roughly March (2) to November (10)
+                const isDST = month >= 2 && month <= 10;
+                const tzOffset = isDST ? '-04:00' : '-05:00';
+
                 return {
                   date: dateKey,
                   time: cleanTime,  // Store clean HH:MM format
-                  startTime: `${dateKey}T${cleanTime}:00`  // Full ISO datetime
+                  startTime: `${dateKey}T${cleanTime}:00${tzOffset}`  // Full ISO datetime WITH timezone
                 };
               }).filter(slot => slot !== null);  // Remove invalid slots
               slots.push(...daySlots);
@@ -257,6 +288,11 @@ class GoHighLevelClient extends BaseCRMClient {
       // GHL calendar slots are in Eastern timezone
       const formatWithEasternOffset = (dateTimeStr) => {
         if (!dateTimeStr) return null;
+
+        // If already has timezone offset, return as-is
+        if (dateTimeStr.match(/[+-]\d{2}:\d{2}$/)) {
+          return dateTimeStr;
+        }
 
         // Parse the datetime (e.g., "2026-02-10T15:00:00")
         const date = new Date(dateTimeStr);
