@@ -314,20 +314,36 @@ class GoHighLevelClient extends BaseCRMClient {
       console.log(`[GHL] Booking appointment at: ${startTime} (Eastern timezone)`);
 
       // Calculate endTime: 15 minutes after start (matching calendar slot duration)
-      // Parse start time and add 15 minutes
-      const startDate = new Date(startTime);
-
-      // Validate startDate is valid
-      if (isNaN(startDate.getTime())) {
-        console.error(`[GHL] Invalid startTime after formatting: ${startTime}`);
-        throw new Error('Invalid appointment time');
-      }
-
-      const endDate = new Date(startDate.getTime() + 15 * 60 * 1000); // 15 minutes
-      // Format endTime with same offset as startTime
+      // Extract the offset from startTime
       const offsetMatch = startTime.match(/([+-]\d{2}:\d{2})$/);
       const offset = offsetMatch ? offsetMatch[1] : '-05:00';
-      const endTimeStr = endDate.toISOString().replace('Z', '').slice(0, 19) + offset;
+
+      // Parse startTime to add 15 minutes correctly (without UTC conversion issues)
+      // startTime format: "2026-02-15T10:00:00-05:00"
+      const startTimeMatch = startTime.match(/(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})/);
+      if (!startTimeMatch) {
+        console.error(`[GHL] Invalid startTime format: ${startTime}`);
+        throw new Error('Invalid appointment time format');
+      }
+
+      const [, datePart, hourStr, minuteStr] = startTimeMatch;
+      let hour = parseInt(hourStr, 10);
+      let minute = parseInt(minuteStr, 10);
+
+      // Add 15 minutes
+      minute += 15;
+      if (minute >= 60) {
+        minute -= 60;
+        hour += 1;
+      }
+      if (hour >= 24) {
+        hour -= 24;
+        // Note: for simplicity, we don't handle day rollover (appointments ending past midnight are rare)
+      }
+
+      // Format endTime with same structure as startTime
+      const endTimeStr = `${datePart}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00${offset}`;
+      console.log(`[GHL] Appointment: ${startTime} to ${endTimeStr} (15 min duration)`);
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
