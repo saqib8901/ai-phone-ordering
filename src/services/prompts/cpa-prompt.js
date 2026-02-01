@@ -587,6 +587,51 @@ function getCPAFastResponse(speech, session) {
       }
     }
 
+    // Check if user is selecting from previously offered alternatives
+    // This handles: "10:30" or "the 10:30" after AI offered "I have openings at 10:00 AM, 10:15 AM, 10:30 AM"
+    if (collectedData._offered_slots && collectedData._offered_slots.length > 0) {
+      // User might say just a time like "10:30", "the 10:30 one", "10:30 works"
+      const timeSelectMatch = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+      if (timeSelectMatch) {
+        let hour = parseInt(timeSelectMatch[1], 10);
+        const minutes = timeSelectMatch[2] ? parseInt(timeSelectMatch[2], 10) : 0;
+        const ampm = timeSelectMatch[3]?.toLowerCase();
+
+        // Convert to 24-hour format
+        if (ampm === 'pm' && hour < 12) hour += 12;
+        if (ampm === 'am' && hour === 12) hour = 0;
+        // If no am/pm and hour is 1-6, assume PM (business hours)
+        if (!ampm && hour >= 1 && hour <= 6) hour += 12;
+
+        // Find matching slot from offered alternatives
+        const matchingSlot = collectedData._offered_slots.find(slot => {
+          const slotDate = parseSlotDate(slot);
+          const slotHour = slotDate.getHours();
+          const slotMinutes = slotDate.getMinutes();
+          return slotHour === hour && slotMinutes === minutes;
+        });
+
+        if (matchingSlot) {
+          const dateForDisplay = parseSlotDate(matchingSlot);
+          const isoDateTime = buildSlotISODateTime(matchingSlot);
+          const dateStr = dateForDisplay.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+          const timeStr = dateForDisplay.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+          return {
+            reply: `Perfect, ${dateStr} at ${timeStr}. Can I get your first name?`,
+            mode: "general",
+            intent: "appointment",
+            collected_data: {
+              preferred_date: matchingSlot.date || null,
+              preferred_time: isoDateTime,
+              _offered_slots: null,  // Clear the offered slots
+              _offered_day: null
+            }
+          };
+        }
+      }
+    }
+
     // Day/time mentioned - check against GHL availability
     if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|morning|afternoon|\d{1,2}\s*(am|pm))\b/i.test(lower)) {
       // If we have GHL availability, check if requested time is available
@@ -687,23 +732,37 @@ function getCPAFastResponse(speech, session) {
               return parseSlotDate(slot).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
             });
 
+            // Save the alternatives so we can match when user selects one
             return {
               reply: `On ${dayName} I have openings at ${times.join(', ')}. Which time works for you?`,
               mode: "general",
               intent: "appointment",
-              collected_data: {}
+              collected_data: {
+                _offered_day: requestedDay,
+                _offered_slots: alternativeSlots.map(s => ({
+                  date: s.date,
+                  time: s.time,
+                  startTime: s.startTime
+                }))
+              }
             };
           } else {
             // No slots on requested day - suggest nearest available
-            const date = parseSlotDate(flow.earliestSlot);
+            const slot = flow.earliestSlot;
+            const date = parseSlotDate(slot);
+            const isoDateTime = buildSlotISODateTime(slot);
             const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
             const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
+            // Save the suggested slot so "yes" uses it
             return {
               reply: `I'm sorry, we don't have availability then. The next opening is ${dateStr} at ${timeStr}. Would that work?`,
               mode: "general",
               intent: "appointment",
-              collected_data: {}
+              collected_data: {
+                preferred_date: slot.date || null,
+                preferred_time: isoDateTime
+              }
             };
           }
         }
