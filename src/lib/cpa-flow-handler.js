@@ -489,25 +489,31 @@ async function bookAppointment(session, callSid) {
 
           console.log(`[CPA Flow] GHL contact synced: ${contactResult.contactId}`);
 
-          await ghlClient.syncAppointment({
-            contact: {
-              id: contactResult.contactId,
-              firstName: data.first_name,
-              lastName: lastName,
-              phone: data.phone,
-              email: email
-            },
-            appointmentData: {
-              calendarId: calendarId,  // Pass the calendar ID
-              serviceType: callReason,
-              preferredDate: data.preferred_date,
-              preferredTime: data.preferred_time,
-              isEmergency: false,
-              isNewPatient: !data.is_returning_client,
-              notes: `AI phone booking. Call: ${callSid}`
-            },
-            callSid
-          });
+          // Only sync appointment if calendarId is configured
+          if (calendarId) {
+            await ghlClient.syncAppointment({
+              contact: {
+                id: contactResult.contactId,
+                firstName: data.first_name,
+                lastName: lastName,
+                phone: data.phone,
+                email: email
+              },
+              appointmentData: {
+                calendarId: calendarId,
+                serviceType: callReason,
+                preferredDate: data.preferred_date,
+                preferredTime: data.preferred_time,
+                isEmergency: false,
+                isNewPatient: !data.is_returning_client,
+                notes: `AI phone booking. Call: ${callSid}`
+              },
+              callSid
+            });
+            console.log('[CPA Flow] GHL appointment synced');
+          } else {
+            console.log('[CPA Flow] Skipping GHL appointment sync - no calendarId configured');
+          }
 
           console.log('[CPA Flow] GHL sync complete');
         }

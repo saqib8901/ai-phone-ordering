@@ -204,16 +204,46 @@ class GoHighLevelClient extends BaseCRMClient {
    */
   async syncAppointment({ contact, appointmentData, callSid }) {
     try {
+      // Validate calendarId first - required for GHL API
+      const calendarId = appointmentData.calendarId || this.calendarId;
+      if (!calendarId) {
+        console.error('[GHL] Cannot book appointment - no calendarId configured');
+        throw new Error('Calendar ID not configured');
+      }
+
       // Parse appointment data
       const serviceType = appointmentData.serviceType || appointmentData.reasonForVisit || 'Consultation';
       const preferredDate = appointmentData.preferredDate;
-      const preferredTime = appointmentData.preferredTime;
+      let preferredTime = appointmentData.preferredTime;
+
+      // Clean up preferredTime if it's malformed (e.g., has duplicate date parts)
+      if (preferredTime && typeof preferredTime === 'string') {
+        // Check for malformed datetime like "2026-02-12T2026-02-12T11:00:00"
+        const duplicateDateMatch = preferredTime.match(/(\d{4}-\d{2}-\d{2})T\d{4}-\d{2}-\d{2}T/);
+        if (duplicateDateMatch) {
+          // Extract just the time part after the second T
+          const timeMatch = preferredTime.match(/T\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/);
+          if (timeMatch) {
+            preferredTime = `${duplicateDateMatch[1]}T${timeMatch[1]}:00`;
+            console.log(`[GHL] Fixed malformed datetime: ${appointmentData.preferredTime} -> ${preferredTime}`);
+          }
+        }
+      }
 
       // Helper: Format datetime with Eastern timezone offset
       // GHL calendar slots are in Eastern timezone
       const formatWithEasternOffset = (dateTimeStr) => {
+        if (!dateTimeStr) return null;
+
         // Parse the datetime (e.g., "2026-02-10T15:00:00")
         const date = new Date(dateTimeStr);
+
+        // Check if date is valid
+        if (isNaN(date.getTime())) {
+          console.error(`[GHL] Invalid datetime string: ${dateTimeStr}`);
+          return null;
+        }
+
         const month = date.getMonth(); // 0-indexed
         // DST in US: March to November (roughly)
         const isDST = month >= 2 && month <= 10;
@@ -230,19 +260,22 @@ class GoHighLevelClient extends BaseCRMClient {
       };
 
       // Determine startTime - try multiple formats
-      let startTime;
+      let startTime = null;
 
       // Option 1: preferredDateTime is already set
       if (appointmentData.preferredDateTime) {
         startTime = formatWithEasternOffset(appointmentData.preferredDateTime);
       }
       // Option 2: preferredTime is already a full ISO datetime (contains 'T')
-      else if (preferredTime && preferredTime.includes('T')) {
+      if (!startTime && preferredTime && preferredTime.includes('T')) {
         startTime = formatWithEasternOffset(preferredTime);
       }
       // Option 3: Combine date and time (e.g., "2026-02-05" + "15:00")
-      else if (preferredDate && preferredTime) {
-        const combined = `${preferredDate}T${preferredTime}`;
+      if (!startTime && preferredDate && preferredTime) {
+        // Clean the time - extract just HH:MM
+        const timeMatch = preferredTime.match(/^(\d{2}:\d{2})/);
+        const cleanTime = timeMatch ? timeMatch[1] : preferredTime.substring(0, 5);
+        const combined = `${preferredDate}T${cleanTime}:00`;
         startTime = formatWithEasternOffset(combined);
       }
 
@@ -262,6 +295,13 @@ class GoHighLevelClient extends BaseCRMClient {
       // Calculate endTime: 15 minutes after start (matching calendar slot duration)
       // Parse start time and add 15 minutes
       const startDate = new Date(startTime);
+
+      // Validate startDate is valid
+      if (isNaN(startDate.getTime())) {
+        console.error(`[GHL] Invalid startTime after formatting: ${startTime}`);
+        throw new Error('Invalid appointment time');
+      }
+
       const endDate = new Date(startDate.getTime() + 15 * 60 * 1000); // 15 minutes
       // Format endTime with same offset as startTime
       const offsetMatch = startTime.match(/([+-]\d{2}:\d{2})$/);
@@ -270,7 +310,7 @@ class GoHighLevelClient extends BaseCRMClient {
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
-        calendarId: appointmentData.calendarId || this.calendarId, // Will need calendar ID from settings
+        calendarId: calendarId,  // Use validated calendarId from top of function
         locationId: this.locationId,
         contactId: contact.contactId || contact.id,
         startTime: startTime,
@@ -281,7 +321,7 @@ class GoHighLevelClient extends BaseCRMClient {
         notes: `Booked via AI phone agent\n\nCall SID: ${callSid}\nService: ${serviceType}\nPhone: ${contact.phone || 'N/A'}`
       };
 
-      console.log(`[GHL] Appointment payload:`, JSON.stringify({ startTime, endTime: endTimeStr, calendarId: appointmentPayload.calendarId }));
+      console.log(`[GHL] Appointment payload:`, JSON.stringify({ startTime, endTime: endTimeStr, calendarId }));
 
       const response = await this.axios.post('/calendars/events/appointments', appointmentPayload);
 
