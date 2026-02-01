@@ -147,11 +147,19 @@ class GoHighLevelClient extends BaseCRMClient {
             const dayData = response.data[dateKey];
             if (dayData && Array.isArray(dayData.slots)) {
               // Convert slot strings to objects with date info
-              const daySlots = dayData.slots.map(slotTime => ({
-                date: dateKey,
-                time: slotTime,
-                startTime: slotTime
-              }));
+              // Build full ISO datetime for startTime (e.g., "2026-02-05T15:00:00")
+              const daySlots = dayData.slots.map(slotTime => {
+                // Clean up slot time - extract just HH:MM from any format
+                // Handles: "15:00", "15:00:00", "15:00:00-05:00", etc.
+                const timeMatch = slotTime.match(/^(\d{2}:\d{2})/);
+                const cleanTime = timeMatch ? timeMatch[1] : slotTime.substring(0, 5);
+
+                return {
+                  date: dateKey,
+                  time: cleanTime,  // Store clean HH:MM format
+                  startTime: `${dateKey}T${cleanTime}:00`  // Full ISO datetime
+                };
+              });
               slots.push(...daySlots);
             }
           }

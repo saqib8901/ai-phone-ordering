@@ -30,15 +30,59 @@ function getCPAPrompt(session, conversationContext = {}) {
     }
   }
 
-  // Build conversation state info
-  let stateInfo = '';
+  // Build availability summary by day
+  let availabilityInfo = '';
+  const availableSlots = flow.availableSlots || [];
 
-  if (flow.earliestSlot) {
+  if (availableSlots.length > 0) {
+    // Group slots by date
+    const slotsByDay = {};
+    availableSlots.forEach(slot => {
+      // Build datetime - prefer date+time (if time is just HH:MM), fall back to startTime
+      let slotDate;
+      if (slot.date && slot.time && !slot.time.includes('T')) {
+        slotDate = new Date(`${slot.date}T${slot.time}`);
+      } else if (slot.startTime && slot.startTime.includes('T')) {
+        slotDate = new Date(slot.startTime);
+      } else {
+        slotDate = new Date(slot.startTime || slot.time);
+      }
+
+      const dateKey = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'short', day: 'numeric' });
+      if (!slotsByDay[dateKey]) {
+        slotsByDay[dateKey] = [];
+      }
+      const timeStr = slotDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+      slotsByDay[dateKey].push(timeStr);
+    });
+
+    // Build summary (show first 7 days with availability)
+    const days = Object.keys(slotsByDay).slice(0, 7);
+    const summaryLines = days.map(day => {
+      const times = slotsByDay[day];
+      // Show first and last time as range if many slots
+      if (times.length > 3) {
+        return `${day}: ${times[0]} - ${times[times.length - 1]}`;
+      }
+      return `${day}: ${times.join(', ')}`;
+    });
+
+    availabilityInfo = `\n\nAVAILABLE APPOINTMENTS (next 3 weeks):\n${summaryLines.join('\n')}`;
+  } else if (flow.earliestSlot) {
+    // Fallback to earliest slot if availableSlots not populated
     const slot = flow.earliestSlot;
-    const date = new Date(slot.startTime || slot.time);
+    // Build datetime - prefer date+time (if time is just HH:MM), fall back to startTime
+    let date;
+    if (slot.date && slot.time && !slot.time.includes('T')) {
+      date = new Date(`${slot.date}T${slot.time}`);
+    } else if (slot.startTime && slot.startTime.includes('T')) {
+      date = new Date(slot.startTime);
+    } else {
+      date = new Date(slot.startTime || slot.time);
+    }
     const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
     const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-    stateInfo = `\n\nAVAILABLE APPOINTMENT: ${dateStr} at ${timeStr}`;
+    availabilityInfo = `\n\nAVAILABLE: ${dateStr} at ${timeStr}`;
   }
 
   // What we've collected so far
@@ -73,10 +117,10 @@ BUSINESS INFO:
 - Hours: ${businessHours}
 - Services: Tax preparation, tax planning, IRS help, bookkeeping
 - Consultations: 15-minute phone appointments
-${stateInfo}${collectedInfo}${neededInfo}
+${availabilityInfo}${collectedInfo}${neededInfo}
 
 YOUR JOB:
-1. Book appointments - Collect: first name → last name → phone number → email → confirm
+1. Book appointments - ASK what day/time works for them, then collect: first name → last name → phone → email → confirm
 2. Answer questions - Hours, services, etc.
 3. Take messages - If caller wants to leave one
 
@@ -88,8 +132,9 @@ CRITICAL RULES:
 - If you need their name, ASK FOR IT - don't assume or guess
 - Phone numbers must be 10 digits
 - When asking for email, ask them to SPELL IT OUT letter by letter for accuracy
-- ONLY offer appointment times from AVAILABLE APPOINTMENT above
-- If caller requests a time not in AVAILABLE APPOINTMENT, say "I'm sorry, we don't have availability then. The earliest I have is [AVAILABLE APPOINTMENT time]. Would that work?"
+- When booking: First ask "What day and time works best for you?" - let them choose
+- If their requested time is available (in AVAILABLE APPOINTMENTS), confirm it
+- If their requested time is NOT available, suggest the closest available time from the list
 
 CURRENT STATE:
 ${needed.length > 0 ? `You need to collect: ${needed.join(', ')}. ASK FOR THE FIRST MISSING ITEM.` : 'All info collected - confirm and book.'}
@@ -131,16 +176,56 @@ function getCPAFastResponse(speech, session) {
   // Words that are NOT names (used throughout)
   const notNames = ['yes', 'no', 'hi', 'hello', 'hey', 'sure', 'okay', 'yeah', 'the', 'and', 'for', 'can', 'you', 'my', 'is', 'it', 'this', 'that', 'what', 'how', 'when', 'where', 'who', 'why', 'appointment', 'schedule', 'book', 'tax', 'taxes', 'help', 'need', 'want', 'would', 'like', 'please', 'thanks', 'thank', 'ok', 'great', 'perfect', 'good', 'fine', 'morning', 'afternoon', 'evening', 'today', 'tomorrow', 'calling', 'call'];
 
-  // Helper to format earliest slot (use Eastern timezone for display)
-  const getSlotOffer = () => {
-    if (flow.earliestSlot) {
-      const slot = flow.earliestSlot;
-      const date = new Date(slot.startTime || slot.time);
-      const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-      const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-      return `I have an opening on ${dateStr} at ${timeStr}. Would that work for you?`;
+  // Helper to parse slot date (handles both nested format and startTime)
+  const parseSlotDate = (slot) => {
+    // Build from date + time
+    if (slot.date && slot.time) {
+      // Clean the time - extract just HH:MM from any format
+      const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+      const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+      return new Date(`${slot.date}T${cleanTime}:00`);
     }
-    return "What day works best for you?";
+
+    // Use startTime if it's a valid datetime
+    if (slot.startTime && slot.startTime.includes('T')) {
+      const date = new Date(slot.startTime);
+      // Validate it parsed correctly
+      if (!isNaN(date.getTime())) {
+        return date;
+      }
+    }
+
+    // Last resort
+    return new Date(slot.startTime || slot.time || new Date());
+  };
+
+  // Helper to build ISO datetime string from slot (avoids double-prefixing)
+  const buildSlotISODateTime = (slot) => {
+    // If startTime is already a full ISO datetime, use it (but validate format)
+    if (slot.startTime && slot.startTime.includes('T')) {
+      // Validate it's a proper datetime (check it doesn't have duplicate date parts)
+      const parts = slot.startTime.split('T');
+      if (parts.length === 2 && !parts[1].includes('T')) {
+        return slot.startTime;
+      }
+    }
+
+    // Build from date + time
+    if (slot.date && slot.time) {
+      // Clean the time - extract just HH:MM from any format
+      // Handles: "15:00", "15:00:00", "15:00:00-05:00", etc.
+      const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+      const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+      return `${slot.date}T${cleanTime}:00`;
+    }
+
+    // Last resort: try to extract from whatever we have
+    const fallback = slot.startTime || slot.time || '';
+    // If it looks like a full datetime, return it
+    if (fallback.includes('T')) {
+      return fallback;
+    }
+    return fallback;
   };
 
   // Helper to extract name from speech (used in multiple places)
@@ -196,16 +281,9 @@ function getCPAFastResponse(speech, session) {
 
         if (hasAppointmentIntent) {
           // User said something like "Hi, this is John Smith, I need help with my taxes"
-          if (flow.earliestSlot) {
-            return {
-              reply: `Hi ${firstName}! ${getSlotOffer()}`,
-              mode: "general",
-              intent: "appointment",
-              collected_data: { first_name: firstName, last_name: lastName }
-            };
-          }
+          // Ask what day/time works for them
           return {
-            reply: `Hi ${firstName}! I'd be happy to help you schedule a consultation. What day works best for you?`,
+            reply: `Hi ${firstName}! I'd be happy to help you schedule a consultation. What day and time works best for you?`,
             mode: "general",
             intent: "appointment",
             collected_data: { first_name: firstName, last_name: lastName }
@@ -297,21 +375,46 @@ function getCPAFastResponse(speech, session) {
 
   // We have name and phone but need email
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
-    // Normalize speech-to-text email: "test one at gmail dot com" -> "test1@gmail.com"
-    let normalizedEmail = lower
-      .replace(/\s+at\s+/gi, '@')           // "at" -> @
-      .replace(/\s+dot\s+/gi, '.')          // "dot" -> .
-      .replace(/\bone\b/gi, '1')            // "one" -> 1
-      .replace(/\btwo\b/gi, '2')            // "two" -> 2
-      .replace(/\bthree\b/gi, '3')          // etc.
+    // Normalize speech-to-text email: "J O H N at G M A I L dot C O M" -> "john@gmail.com"
+    // Also handles: "test one at gmail dot com" -> "test1@gmail.com"
+
+    let normalizedEmail = lower;
+
+    // Step 1: Handle spelled-out letters by removing spaces between single letters
+    // "J O H N" -> "JOHN", but preserve words like "at" and "dot"
+    // First, protect "at" and "dot" by replacing them with placeholders
+    normalizedEmail = normalizedEmail
+      .replace(/\bat\b/gi, '___AT___')
+      .replace(/\bdot\b/gi, '___DOT___');
+
+    // Remove spaces between single letters: "J O H N" -> "JOHN"
+    // Match pattern: single letter followed by space(s) and another single letter
+    let prevEmail = '';
+    while (prevEmail !== normalizedEmail) {
+      prevEmail = normalizedEmail;
+      normalizedEmail = normalizedEmail.replace(/\b([a-z])\s+([a-z])\b/gi, '$1$2');
+    }
+
+    // Step 2: Restore and convert placeholders
+    normalizedEmail = normalizedEmail
+      .replace(/___AT___/g, '@')
+      .replace(/___DOT___/g, '.');
+
+    // Step 3: Convert number words to digits
+    normalizedEmail = normalizedEmail
+      .replace(/\bone\b/gi, '1')
+      .replace(/\btwo\b/gi, '2')
+      .replace(/\bthree\b/gi, '3')
       .replace(/\bfour\b/gi, '4')
       .replace(/\bfive\b/gi, '5')
       .replace(/\bsix\b/gi, '6')
       .replace(/\bseven\b/gi, '7')
       .replace(/\beight\b/gi, '8')
       .replace(/\bnine\b/gi, '9')
-      .replace(/\bzero\b/gi, '0')
-      .replace(/\s+/g, '');                 // Remove remaining spaces
+      .replace(/\bzero\b/gi, '0');
+
+    // Step 4: Remove any remaining spaces
+    normalizedEmail = normalizedEmail.replace(/\s+/g, '');
 
     // Email pattern
     const emailMatch = normalizedEmail.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
@@ -327,8 +430,7 @@ function getCPAFastResponse(speech, session) {
         const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
       } else if (flow.earliestSlot) {
-        const slot = flow.earliestSlot;
-        const apptDate = new Date(slot.startTime || slot.time);
+        const apptDate = parseSlotDate(flow.earliestSlot);
         const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
         const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
@@ -361,8 +463,7 @@ function getCPAFastResponse(speech, session) {
         const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         appointmentInfo = ` for ${dateStr} at ${timeStr}`;
       } else if (flow.earliestSlot) {
-        const slot = flow.earliestSlot;
-        const apptDate = new Date(slot.startTime || slot.time);
+        const apptDate = parseSlotDate(flow.earliestSlot);
         const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
         const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         appointmentInfo = ` for ${dateStr} at ${timeStr}`;
@@ -440,62 +541,50 @@ function getCPAFastResponse(speech, session) {
     // Appointment request
     // Note: Don't use \b after tax patterns since "taxes" won't match
     if (/\b(appointment|schedule|book|consultation)\b|help.*tax|file.*tax|need.*tax/i.test(lower)) {
-      // Check if user also mentioned a specific date/time that's not available
-      const mentionedSpecificTime = /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|\d{1,2}\s*(am|pm))\b/i.test(lower);
+      // Check if user mentioned a specific date/time
+      const mentionedSpecificTime = /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|this week|next week|\d{1,2}\s*(am|pm))\b/i.test(lower);
 
-      if (flow.earliestSlot) {
-        const slot = flow.earliestSlot;
-        const date = new Date(slot.startTime || slot.time);
-        const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-        const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-
-        if (mentionedSpecificTime) {
-          // User asked for specific time - acknowledge we don't have it and offer available slot
-          return {
-            reply: `I'm sorry, we don't have availability at that time. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
-            mode: "general",
-            intent: "appointment",
-            collected_data: {}
-          };
-        }
-
-        // Just general appointment request - offer earliest slot
-        return {
-          reply: getSlotOffer(),
-          mode: "general",
-          intent: "appointment",
-          collected_data: {}
-        };
+      if (mentionedSpecificTime && flow.availableSlots && flow.availableSlots.length > 0) {
+        // User mentioned a specific time - try to match it (handled below in day/time section)
+        // Let the day/time matching logic handle this
+        return null;
       }
+
+      // General appointment request - ask what day/time works for them
       return {
-        reply: "I'd be happy to schedule a consultation. What day works best for you?",
+        reply: "I'd be happy to schedule a consultation. What day and time works best for you?",
         mode: "general",
         intent: "appointment",
         collected_data: {}
       };
     }
 
-    // Yes to offered slot
-    if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower) && flow.earliestSlot) {
-      // Build proper ISO datetime from slot
-      const slot = flow.earliestSlot;
-      let isoDateTime = null;
-      if (slot.date && slot.time) {
-        // Nested format: combine date "2026-02-05" and time "15:00"
-        isoDateTime = `${slot.date}T${slot.time}:00`;
-      } else if (slot.startTime) {
-        isoDateTime = slot.startTime;
+    // Yes to offered slot - use the slot already stored in collectedData (from previous offer)
+    // or fall back to earliest slot
+    if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower)) {
+      // If we already have a preferred time from a previous offer, use it
+      if (collectedData.preferred_time) {
+        return {
+          reply: "Great! Can I get your first name?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: {} // Keep existing preferred_time
+        };
       }
 
-      return {
-        reply: "Great! Can I get your first name?",
-        mode: "general",
-        intent: "appointment",
-        collected_data: {
-          preferred_date: slot.date || null,
-          preferred_time: isoDateTime
-        }
-      };
+      // Otherwise use earliest slot
+      if (flow.earliestSlot) {
+        const slot = flow.earliestSlot;
+        return {
+          reply: "Great! Can I get your first name?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            preferred_date: slot.date || null,
+            preferred_time: buildSlotISODateTime(slot)
+          }
+        };
+      }
     }
 
     // Day/time mentioned - check against GHL availability
@@ -542,10 +631,10 @@ function getCPAFastResponse(speech, session) {
           requestedHour = morningAfternoon[1].toLowerCase() === 'morning' ? 10 : 14;
         }
 
-        // Search for matching slot
-        let matchingSlot = null;
+        // Search for matching slots
+        let matchingSlots = [];
         for (const slot of flow.availableSlots) {
-          const slotDate = new Date(slot.startTime || slot.time);
+          const slotDate = parseSlotDate(slot);
           const slotDay = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
           const slotHour = parseInt(slotDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }), 10);
 
@@ -555,27 +644,16 @@ function getCPAFastResponse(speech, session) {
           const hourMatches = !requestedHour || (slotHour >= requestedHour - 1 && slotHour <= requestedHour + 1);
 
           if (dayMatches && hourMatches) {
-            matchingSlot = slot;
-            break;
+            matchingSlots.push(slot);
           }
         }
 
+        const matchingSlot = matchingSlots[0]; // Take first match
+
         if (matchingSlot) {
           // Found a matching slot - offer it
-          // Build proper ISO datetime from slot
-          let isoDateTime = null;
-          let dateForDisplay = null;
-          if (matchingSlot.date && matchingSlot.time) {
-            // Nested format: combine date "2026-02-05" and time "15:00"
-            isoDateTime = `${matchingSlot.date}T${matchingSlot.time}:00`;
-            dateForDisplay = new Date(isoDateTime);
-          } else if (matchingSlot.startTime) {
-            isoDateTime = matchingSlot.startTime;
-            dateForDisplay = new Date(matchingSlot.startTime);
-          } else {
-            dateForDisplay = new Date(matchingSlot.time);
-            isoDateTime = matchingSlot.time;
-          }
+          const dateForDisplay = parseSlotDate(matchingSlot);
+          const isoDateTime = buildSlotISODateTime(matchingSlot);
 
           const dateStr = dateForDisplay.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
           const timeStr = dateForDisplay.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
@@ -590,18 +668,44 @@ function getCPAFastResponse(speech, session) {
             }
           };
         } else {
-          // No matching slot - offer earliest
-          const slot = flow.earliestSlot;
-          const date = new Date(slot.startTime || slot.time);
-          const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-          const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+          // No matching slot - find available times on the requested day or suggest alternatives
+          let alternativeSlots = [];
 
-          return {
-            reply: `I'm sorry, we don't have availability at that time. The earliest I have is ${dateStr} at ${timeStr}. Would that work for you?`,
-            mode: "general",
-            intent: "appointment",
-            collected_data: {}
-          };
+          // If they requested a specific day, find slots on that day
+          if (requestedDay) {
+            alternativeSlots = flow.availableSlots.filter(slot => {
+              const slotDate = parseSlotDate(slot);
+              const slotDay = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
+              return slotDay === requestedDay;
+            }).slice(0, 3); // Get up to 3 slots on that day
+          }
+
+          if (alternativeSlots.length > 0) {
+            // Offer times on the day they requested
+            const dayName = requestedDay.charAt(0).toUpperCase() + requestedDay.slice(1);
+            const times = alternativeSlots.map(slot => {
+              return parseSlotDate(slot).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+            });
+
+            return {
+              reply: `On ${dayName} I have openings at ${times.join(', ')}. Which time works for you?`,
+              mode: "general",
+              intent: "appointment",
+              collected_data: {}
+            };
+          } else {
+            // No slots on requested day - suggest nearest available
+            const date = parseSlotDate(flow.earliestSlot);
+            const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+            const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+            return {
+              reply: `I'm sorry, we don't have availability then. The next opening is ${dateStr} at ${timeStr}. Would that work?`,
+              mode: "general",
+              intent: "appointment",
+              collected_data: {}
+            };
+          }
         }
       }
 

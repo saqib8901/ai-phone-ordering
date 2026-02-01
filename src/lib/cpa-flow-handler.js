@@ -16,6 +16,64 @@ const webhookSender = require('../services/webhook-sender');
 const dbMulti = require('./database-multitenant');
 
 /**
+ * Normalize email from speech-to-text
+ * Handles spelled-out letters: "J O H N at G M A I L dot C O M" -> "john@gmail.com"
+ * Also handles: "test one at gmail dot com" -> "test1@gmail.com"
+ * @param {string} rawEmail - Raw email string from speech
+ * @returns {string|null} - Normalized email or null if invalid
+ */
+function normalizeEmail(rawEmail) {
+  if (!rawEmail || typeof rawEmail !== 'string') return null;
+
+  let normalized = rawEmail.toLowerCase().trim();
+
+  // Step 1: Protect "at" and "dot" words with placeholders
+  normalized = normalized
+    .replace(/\bat\b/gi, '___AT___')
+    .replace(/\bdot\b/gi, '___DOT___');
+
+  // Step 2: Remove spaces between single letters (spelled-out email)
+  // "J O H N" -> "JOHN"
+  let prev = '';
+  while (prev !== normalized) {
+    prev = normalized;
+    normalized = normalized.replace(/\b([a-z])\s+([a-z])\b/gi, '$1$2');
+  }
+
+  // Step 3: Restore placeholders as @ and .
+  normalized = normalized
+    .replace(/___AT___/g, '@')
+    .replace(/___DOT___/g, '.');
+
+  // Step 4: Convert number words to digits
+  normalized = normalized
+    .replace(/\bone\b/gi, '1')
+    .replace(/\btwo\b/gi, '2')
+    .replace(/\bthree\b/gi, '3')
+    .replace(/\bfour\b/gi, '4')
+    .replace(/\bfive\b/gi, '5')
+    .replace(/\bsix\b/gi, '6')
+    .replace(/\bseven\b/gi, '7')
+    .replace(/\beight\b/gi, '8')
+    .replace(/\bnine\b/gi, '9')
+    .replace(/\bzero\b/gi, '0');
+
+  // Step 5: Remove remaining spaces
+  normalized = normalized.replace(/\s+/g, '');
+
+  // Validate it looks like an email
+  const emailMatch = normalized.match(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,}$/);
+  if (emailMatch) {
+    console.log(`[CPA Flow] Normalized email: "${rawEmail}" -> "${normalized}"`);
+    return normalized;
+  }
+
+  // If it doesn't look like an email yet, return as-is (let GHL validate)
+  console.log(`[CPA Flow] Email normalization: "${rawEmail}" -> "${normalized}" (may not be valid)`);
+  return normalized;
+}
+
+/**
  * Initialize CPA appointment flow if not already initialized
  * @param {object} session - Call session
  * @returns {object} - The appointment flow object
@@ -77,7 +135,25 @@ async function checkCalendarAvailability(session) {
 
       // Filter slots to only include those within business hours
       const filteredSlots = slots.filter(slot => {
-        const slotTime = new Date(slot.startTime || slot.time);
+        // Build datetime from slot - date+time is most reliable
+        let slotTime;
+        if (slot.date && slot.time) {
+          // Clean the time - extract just HH:MM from any format
+          const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+          const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+          slotTime = new Date(`${slot.date}T${cleanTime}:00`);
+        } else if (slot.startTime && slot.startTime.includes('T')) {
+          slotTime = new Date(slot.startTime);
+        } else {
+          slotTime = new Date(slot.startTime || slot.time || new Date());
+        }
+
+        // Validate the date parsed correctly
+        if (isNaN(slotTime.getTime())) {
+          console.log(`[CPA Flow] Invalid slot date, skipping:`, JSON.stringify(slot));
+          return false;
+        }
+
         const withinHours = isWithinBusinessHours(session.tenantId, slotTime);
         if (!withinHours) {
           console.log(`[CPA Flow] Filtering out slot at ${slotTime.toISOString()} - outside business hours`);
@@ -219,8 +295,12 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
 
   // Merge new data - ONLY non-null, non-empty values
   Object.keys(newData).forEach(key => {
-    const val = newData[key];
+    let val = newData[key];
     if (val !== null && val !== '' && val !== undefined) {
+      // Normalize email if it's being set (handles spelled-out emails)
+      if (key === 'email' && typeof val === 'string') {
+        val = normalizeEmail(val);
+      }
       flow.collectedData[key] = val;
     }
   });
@@ -445,8 +525,12 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
 
   // Merge new data - ONLY non-null, non-empty values
   Object.keys(newData).forEach(key => {
-    const val = newData[key];
+    let val = newData[key];
     if (val !== null && val !== '' && val !== undefined) {
+      // Normalize email if it's being set (handles spelled-out emails)
+      if (key === 'email' && typeof val === 'string') {
+        val = normalizeEmail(val);
+      }
       flow.collectedData[key] = val;
     }
   });
