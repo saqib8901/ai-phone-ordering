@@ -68,9 +68,16 @@ function normalizeEmail(rawEmail) {
     return normalized;
   }
 
-  // If it doesn't look like an email yet, return as-is (let GHL validate)
-  console.log(`[CPA Flow] Email normalization: "${rawEmail}" -> "${normalized}" (may not be valid)`);
-  return normalized;
+  // Try to extract just the email part if there's extra text
+  const extractedEmail = normalized.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/);
+  if (extractedEmail) {
+    console.log(`[CPA Flow] Extracted email: "${rawEmail}" -> "${extractedEmail[1]}"`);
+    return extractedEmail[1];
+  }
+
+  // Not a valid email - return null so placeholder is used
+  console.log(`[CPA Flow] Email normalization failed: "${rawEmail}" -> "${normalized}" (invalid format)`);
+  return null;
 }
 
 /**
@@ -358,9 +365,22 @@ async function bookAppointment(session, callSid) {
   try {
     const lastName = data.last_name || '';
     const fullName = `${data.first_name} ${lastName}`.trim();
-    const email = data.email || 'not_provided@placeholder.com';
     const callReason = data.call_reason || 'Tax Consultation';
     const referralSource = data.referral_source || 'Phone Call';
+
+    // Validate email format before using it
+    // Must be a valid email or we use placeholder (GHL rejects invalid emails)
+    const isValidEmail = (email) => {
+      if (!email || typeof email !== 'string') return false;
+      return /^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,}$/.test(email.trim());
+    };
+
+    let email = 'not_provided@placeholder.com';
+    if (data.email && isValidEmail(data.email)) {
+      email = data.email.trim().toLowerCase();
+    } else if (data.email) {
+      console.log(`[CPA Flow] Invalid email format, using placeholder: "${data.email}"`);
+    }
 
     console.log(`[CPA Flow] Booking appointment for ${fullName}`);
 
