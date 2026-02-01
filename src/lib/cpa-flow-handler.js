@@ -491,6 +491,12 @@ async function bookAppointment(session, callSid) {
 
           // Only sync appointment if calendarId is configured
           if (calendarId) {
+            // Log exactly what we're sending to GHL
+            console.log(`[CPA Flow] Appointment data being sent to GHL:`);
+            console.log(`[CPA Flow]   preferredDate: ${data.preferred_date}`);
+            console.log(`[CPA Flow]   preferredTime: ${data.preferred_time}`);
+            console.log(`[CPA Flow]   serviceType: ${callReason}`);
+
             await ghlClient.syncAppointment({
               contact: {
                 id: contactResult.contactId,

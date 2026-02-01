@@ -237,6 +237,8 @@ class GoHighLevelClient extends BaseCRMClient {
       const preferredDate = appointmentData.preferredDate;
       let preferredTime = appointmentData.preferredTime;
 
+      console.log(`[GHL] Input values - preferredDate: "${preferredDate}", preferredTime: "${preferredTime}"`);
+
       // Clean up preferredTime if it's malformed (e.g., has duplicate date parts)
       if (preferredTime && typeof preferredTime === 'string') {
         // Check for malformed datetime like "2026-02-12T2026-02-12T11:00:00"
@@ -312,6 +314,7 @@ class GoHighLevelClient extends BaseCRMClient {
       }
 
       console.log(`[GHL] Booking appointment at: ${startTime} (Eastern timezone)`);
+      console.log(`[GHL] This time will appear in GHL calendar as the start time`);
 
       // Calculate endTime: 15 minutes after start (matching calendar slot duration)
       // Extract the offset from startTime
