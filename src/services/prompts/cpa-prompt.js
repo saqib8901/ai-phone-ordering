@@ -633,7 +633,13 @@ function getCPAFastResponse(speech, session) {
     }
 
     // Day/time mentioned - check against GHL availability
-    if (/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|morning|afternoon|\d{1,2}\s*(am|pm))\b/i.test(lower)) {
+    // Include specific date patterns like "February 16", "Feb 16", "2/16", "the 16th"
+    const datePatternMatch = /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|this week|next week|morning|afternoon|\d{1,2}\s*(am|pm)?)\b/i.test(lower) ||
+      /\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\s+\d{1,2}/i.test(lower) ||
+      /\b\d{1,2}\/\d{1,2}/i.test(lower) ||
+      /\bthe\s+\d{1,2}(st|nd|rd|th)\b/i.test(lower);
+
+    if (datePatternMatch) {
       // If we have GHL availability, check if requested time is available
       if (flow.availableSlots && flow.availableSlots.length > 0) {
         // Parse requested day
@@ -642,13 +648,78 @@ function getCPAFastResponse(speech, session) {
         const timeMatch = lower.match(/\b(\d{1,2})\s*(am|pm)?\b/i);
         const morningAfternoon = lower.match(/\b(morning|afternoon)\b/i);
 
+        // Parse specific date (February 16, Feb 16, 2/16, the 16th)
+        const monthNames = {
+          'january': 0, 'jan': 0, 'february': 1, 'feb': 1, 'march': 2, 'mar': 2,
+          'april': 3, 'apr': 3, 'may': 4, 'june': 5, 'jun': 5, 'july': 6, 'jul': 6,
+          'august': 7, 'aug': 7, 'september': 8, 'sep': 8, 'october': 9, 'oct': 9,
+          'november': 10, 'nov': 10, 'december': 11, 'dec': 11
+        };
+
         let requestedDay = null;
         let requestedHour = null;
+        let requestedSpecificDate = null; // YYYY-MM-DD format for exact date matching
 
-        // Determine the day
-        if (dayMatch) {
+        // Try to parse specific date patterns
+        // Pattern 1: "February 16", "Feb 16", "february 16th"
+        const monthDayMatch = lower.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\s+(\d{1,2})(?:st|nd|rd|th)?\b/i);
+        // Pattern 2: "2/16", "02/16"
+        const slashDateMatch = lower.match(/\b(\d{1,2})\/(\d{1,2})\b/);
+        // Pattern 3: "the 16th", "the 16"
+        const theNthMatch = lower.match(/\bthe\s+(\d{1,2})(?:st|nd|rd|th)?\b/i);
+
+        const now = new Date();
+        const currentYear = now.getFullYear();
+
+        if (monthDayMatch) {
+          const monthName = monthDayMatch[1].toLowerCase();
+          const day = parseInt(monthDayMatch[2], 10);
+          const month = monthNames[monthName];
+          if (month !== undefined && day >= 1 && day <= 31) {
+            // Build date - use current year or next year if month has passed
+            let year = currentYear;
+            const testDate = new Date(year, month, day);
+            if (testDate < now) {
+              year = currentYear + 1; // Date is in the past, use next year
+            }
+            requestedSpecificDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            console.log(`[CPA Fast] Parsed specific date: "${monthDayMatch[0]}" -> ${requestedSpecificDate}`);
+          }
+        } else if (slashDateMatch) {
+          const month = parseInt(slashDateMatch[1], 10) - 1; // 0-indexed
+          const day = parseInt(slashDateMatch[2], 10);
+          if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+            let year = currentYear;
+            const testDate = new Date(year, month, day);
+            if (testDate < now) {
+              year = currentYear + 1;
+            }
+            requestedSpecificDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            console.log(`[CPA Fast] Parsed specific date: "${slashDateMatch[0]}" -> ${requestedSpecificDate}`);
+          }
+        } else if (theNthMatch) {
+          // "the 16th" - assume current or next month
+          const day = parseInt(theNthMatch[1], 10);
+          if (day >= 1 && day <= 31) {
+            // Find the next occurrence of this day
+            let testDate = new Date(now.getFullYear(), now.getMonth(), day);
+            if (testDate < now) {
+              // Day has passed this month, try next month
+              testDate = new Date(now.getFullYear(), now.getMonth() + 1, day);
+            }
+            requestedSpecificDate = testDate.toISOString().split('T')[0];
+            console.log(`[CPA Fast] Parsed specific date: "${theNthMatch[0]}" -> ${requestedSpecificDate}`);
+          }
+        }
+
+        // Determine the day (day of week)
+        if (requestedSpecificDate) {
+          // We have a specific date, get its day of week
+          const specificDate = new Date(requestedSpecificDate + 'T12:00:00');
+          requestedDay = specificDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
+          console.log(`[CPA Fast] Specific date ${requestedSpecificDate} is a ${requestedDay}`);
+        } else if (dayMatch) {
           const dayWord = dayMatch[1].toLowerCase();
-          const now = new Date();
           const todayDay = now.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
 
           if (dayWord === 'today') {
@@ -663,7 +734,8 @@ function getCPAFastResponse(speech, session) {
         }
 
         // Determine the hour
-        if (timeMatch) {
+        if (timeMatch && !monthDayMatch && !slashDateMatch) {
+          // Only parse as time if it's not part of a date pattern
           let hour = parseInt(timeMatch[1], 10);
           const ampm = timeMatch[2]?.toLowerCase();
           if (ampm === 'pm' && hour < 12) hour += 12;
@@ -680,11 +752,14 @@ function getCPAFastResponse(speech, session) {
         let matchingSlots = [];
         for (const slot of flow.availableSlots) {
           const slotDate = parseSlotDate(slot);
+          const slotDateStr = slot.date || slotDate.toISOString().split('T')[0]; // YYYY-MM-DD
           const slotDay = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
           const slotHour = parseInt(slotDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }), 10);
 
-          // Check if day matches (if specified)
-          const dayMatches = !requestedDay || slotDay === requestedDay;
+          // Check if specific date matches (exact date match)
+          const specificDateMatches = !requestedSpecificDate || slotDateStr === requestedSpecificDate;
+          // Check if day matches (if specified and no specific date)
+          const dayMatches = requestedSpecificDate ? specificDateMatches : (!requestedDay || slotDay === requestedDay);
           // Check if hour matches (if specified) - allow +/- 1 hour flexibility
           const hourMatches = !requestedHour || (slotHour >= requestedHour - 1 && slotHour <= requestedHour + 1);
 
@@ -716,8 +791,17 @@ function getCPAFastResponse(speech, session) {
           // No matching slot - find available times on the requested day or suggest alternatives
           let alternativeSlots = [];
 
-          // If they requested a specific day, find slots on that day
-          if (requestedDay) {
+          // If they requested a specific date, filter by that exact date first
+          if (requestedSpecificDate) {
+            alternativeSlots = flow.availableSlots.filter(slot => {
+              const slotDateStr = slot.date || parseSlotDate(slot).toISOString().split('T')[0];
+              return slotDateStr === requestedSpecificDate;
+            }).slice(0, 5); // Get up to 5 slots on that specific date
+            console.log(`[CPA Fast] Found ${alternativeSlots.length} slots on specific date ${requestedSpecificDate}`);
+          }
+
+          // If no specific date or no slots on specific date, try day of week
+          if (alternativeSlots.length === 0 && requestedDay) {
             alternativeSlots = flow.availableSlots.filter(slot => {
               const slotDate = parseSlotDate(slot);
               const slotDay = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' }).toLowerCase();
@@ -726,19 +810,27 @@ function getCPAFastResponse(speech, session) {
           }
 
           if (alternativeSlots.length > 0) {
-            // Offer times on the day they requested
-            const dayName = requestedDay.charAt(0).toUpperCase() + requestedDay.slice(1);
+            // Offer times on the day/date they requested
+            const firstSlotDate = parseSlotDate(alternativeSlots[0]);
+            let dayLabel;
+            if (requestedSpecificDate) {
+              // Use full date for specific date requests
+              dayLabel = firstSlotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+            } else {
+              dayLabel = requestedDay.charAt(0).toUpperCase() + requestedDay.slice(1);
+            }
             const times = alternativeSlots.map(slot => {
               return parseSlotDate(slot).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
             });
 
             // Save the alternatives so we can match when user selects one
             return {
-              reply: `On ${dayName} I have openings at ${times.join(', ')}. Which time works for you?`,
+              reply: `On ${dayLabel} I have openings at ${times.join(', ')}. Which time works for you?`,
               mode: "general",
               intent: "appointment",
               collected_data: {
                 _offered_day: requestedDay,
+                _offered_date: requestedSpecificDate,
                 _offered_slots: alternativeSlots.map(s => ({
                   date: s.date,
                   time: s.time,
@@ -747,16 +839,26 @@ function getCPAFastResponse(speech, session) {
               }
             };
           } else {
-            // No slots on requested day - suggest nearest available
+            // No slots on requested day/date - suggest nearest available
             const slot = flow.earliestSlot;
             const date = parseSlotDate(slot);
             const isoDateTime = buildSlotISODateTime(slot);
             const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
             const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
+            // Build appropriate "no availability" message
+            let noAvailMsg;
+            if (requestedSpecificDate) {
+              const requestedDateObj = new Date(requestedSpecificDate + 'T12:00:00');
+              const requestedDateStr = requestedDateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+              noAvailMsg = `I'm sorry, we're fully booked on ${requestedDateStr}. The next opening is ${dateStr} at ${timeStr}. Would that work?`;
+            } else {
+              noAvailMsg = `I'm sorry, we don't have availability then. The next opening is ${dateStr} at ${timeStr}. Would that work?`;
+            }
+
             // Save the suggested slot so "yes" uses it
             return {
-              reply: `I'm sorry, we don't have availability then. The next opening is ${dateStr} at ${timeStr}. Would that work?`,
+              reply: noAvailMsg,
               mode: "general",
               intent: "appointment",
               collected_data: {
