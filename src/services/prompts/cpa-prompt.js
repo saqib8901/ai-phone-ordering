@@ -587,6 +587,95 @@ function getCPAFastResponse(speech, session) {
       }
     }
 
+    // User asking for OTHER options / alternatives
+    // Handles: "any other time", "something else", "different time", "what else", "other options"
+    if (/\b(other|else|different|another|alternative|more options?|besides|instead)\b/i.test(lower) ||
+        /\bwhat else\b/i.test(lower) ||
+        /\bnot (that|this|wednesday|monday|tuesday|thursday|friday|10|11|12|1|2|3|4|5)\b/i.test(lower)) {
+
+      if (flow.availableSlots && flow.availableSlots.length > 0) {
+        // Get current preferred time to skip it
+        const currentPreferred = collectedData.preferred_time;
+        let currentPreferredDate = null;
+        if (currentPreferred && currentPreferred.includes('T')) {
+          currentPreferredDate = new Date(currentPreferred);
+        }
+
+        // Filter out the currently offered slot and get alternatives
+        let alternatives = flow.availableSlots.filter(slot => {
+          const slotDate = parseSlotDate(slot);
+
+          // Skip invalid dates
+          if (isNaN(slotDate.getTime())) return false;
+
+          // Skip the currently offered slot (if we know it)
+          if (currentPreferredDate) {
+            const sameTime = slotDate.getTime() === currentPreferredDate.getTime();
+            if (sameTime) return false;
+          }
+
+          return true;
+        });
+
+        // Group by day and get variety - show slots from different days
+        const slotsByDay = {};
+        for (const slot of alternatives) {
+          const slotDate = parseSlotDate(slot);
+          const dayKey = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long' });
+          if (!slotsByDay[dayKey]) {
+            slotsByDay[dayKey] = [];
+          }
+          slotsByDay[dayKey].push(slot);
+        }
+
+        // Pick 1-2 slots from each of the first 3 different days
+        const diverseSlots = [];
+        const dayKeys = Object.keys(slotsByDay);
+        for (let i = 0; i < Math.min(3, dayKeys.length); i++) {
+          const daySlots = slotsByDay[dayKeys[i]];
+          // Add first slot from each day
+          diverseSlots.push(daySlots[0]);
+          // Add a later slot if available (to show range)
+          if (daySlots.length > 2) {
+            diverseSlots.push(daySlots[Math.floor(daySlots.length / 2)]);
+          }
+        }
+
+        if (diverseSlots.length > 0) {
+          // Format alternatives nicely
+          const optionsList = diverseSlots.slice(0, 5).map(slot => {
+            const slotDate = parseSlotDate(slot);
+            const dateStr = slotDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+            const timeStr = slotDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+            return `${dateStr} at ${timeStr}`;
+          });
+
+          return {
+            reply: `Here are some other options: ${optionsList.join(', ')}. Which one works for you?`,
+            mode: "general",
+            intent: "appointment",
+            collected_data: {
+              _offered_slots: diverseSlots.slice(0, 5).map(s => ({
+                date: s.date,
+                time: s.time,
+                startTime: s.startTime
+              })),
+              preferred_time: null, // Clear previous suggestion
+              preferred_date: null
+            }
+          };
+        }
+      }
+
+      // No alternatives available
+      return {
+        reply: "I'm sorry, those are all the available times I have. Would any of them work, or would you prefer to leave a message for the office?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
     // Check if user is selecting from previously offered alternatives
     // This handles: "10:30" or "the 10:30" after AI offered "I have openings at 10:00 AM, 10:15 AM, 10:30 AM"
     if (collectedData._offered_slots && collectedData._offered_slots.length > 0) {
