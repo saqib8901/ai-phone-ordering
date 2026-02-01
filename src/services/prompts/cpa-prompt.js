@@ -131,7 +131,11 @@ CRITICAL RULES:
 - ONLY extract data the caller actually says
 - If you need their name, ASK FOR IT - don't assume or guess
 - Phone numbers must be 10 digits
-- When asking for email, ask them to SPELL IT OUT letter by letter for accuracy
+- EMAIL HANDLING (CRITICAL):
+  * Ask caller to SPELL OUT their email letter by letter
+  * You will receive alphanumeric strings - if you hear a number word like "four", transcribe it as "4"
+  * ALWAYS read back the email S-L-O-W-L-Y, letter by letter with dashes (e.g., "j-o-h-n-4-2-at-gmail-dot-com")
+  * NEVER proceed until caller confirms the email is correct
 - When booking: First ask "What day and time works best for you?" - let them choose
 - If their requested time is available (in AVAILABLE APPOINTMENTS), confirm it
 - If their requested time is NOT available, suggest the closest available time from the list
@@ -373,6 +377,17 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
+  // Helper to spell out email letter-by-letter for confirmation
+  const spellOutEmail = (email) => {
+    return email.split('').map(char => {
+      if (char === '@') return 'at';
+      if (char === '.') return 'dot';
+      if (char === '-') return 'dash';
+      if (char === '_') return 'underscore';
+      return char;
+    }).join('-');
+  };
+
   // We have name and phone but need email
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     // Normalize speech-to-text email: "J O H N at G M A I L dot C O M" -> "john@gmail.com"
@@ -420,6 +435,29 @@ function getCPAFastResponse(speech, session) {
     const emailMatch = normalizedEmail.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
     if (emailMatch) {
       const email = emailMatch[1].toLowerCase();
+
+      // Spell out the email letter-by-letter for confirmation
+      const spelledEmail = spellOutEmail(email);
+
+      return {
+        reply: `I have that as ${spelledEmail}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: email, email_pending_confirmation: true }
+      };
+    }
+
+    // Let OpenAI handle other responses when we need email
+    return null;
+  }
+
+  // ============================================================
+  // PRIORITY 1.5: EMAIL CONFIRMATION (after email captured, before full confirmation)
+  // ============================================================
+
+  if (collectedData.email && collectedData.email_pending_confirmation) {
+    // Yes to email confirmation -> proceed to full confirmation
+    if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
       const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
 
       // Include appointment date/time in confirmation
@@ -437,22 +475,29 @@ function getCPAFastResponse(speech, session) {
       }
 
       return {
-        reply: `Perfect! Let me confirm: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}, ${email}${appointmentInfo}. Is that all correct?`,
+        reply: `Great! Let me confirm everything: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}, ${collectedData.email}${appointmentInfo}. Is that all correct?`,
         mode: "general",
         intent: "appointment",
-        collected_data: { email: email }
+        collected_data: { email_pending_confirmation: false }  // Clear the flag
       };
     }
 
-    // Let OpenAI handle other responses when we need email
-    return null;
+    // No to email confirmation -> ask for email again
+    if (/^(no|nope|that's not right|wrong|incorrect|not correct)\b/i.test(lower)) {
+      return {
+        reply: "I apologize. Could you spell your email address again, letter by letter?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: null, email_pending_confirmation: false }  // Clear email and flag
+      };
+    }
   }
 
   // ============================================================
-  // PRIORITY 2: CONFIRMATION (when we have all data)
+  // PRIORITY 2: CONFIRMATION (when we have all data and email is confirmed)
   // ============================================================
 
-  if (collectedData.first_name && collectedData.last_name && collectedData.phone && collectedData.email) {
+  if (collectedData.first_name && collectedData.last_name && collectedData.phone && collectedData.email && !collectedData.email_pending_confirmation) {
     // Yes to confirmation
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
       // Format the appointment time from user's selected slot (preferred_time) or earliest slot
