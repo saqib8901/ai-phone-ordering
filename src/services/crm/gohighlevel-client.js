@@ -150,16 +150,37 @@ class GoHighLevelClient extends BaseCRMClient {
               // Build full ISO datetime for startTime (e.g., "2026-02-05T15:00:00")
               const daySlots = dayData.slots.map(slotTime => {
                 // Clean up slot time - extract just HH:MM from any format
-                // Handles: "15:00", "15:00:00", "15:00:00-05:00", etc.
-                const timeMatch = slotTime.match(/^(\d{2}:\d{2})/);
-                const cleanTime = timeMatch ? timeMatch[1] : slotTime.substring(0, 5);
+                // Handles: "15:00", "15:00:00", "15:00:00-05:00", "2026-02-10T15:00:00", etc.
+                let cleanTime = null;
+
+                // Check if it's a full datetime string (contains 'T')
+                if (slotTime.includes('T')) {
+                  // Extract time after the T: "2026-02-10T15:00:00" -> "15:00"
+                  const afterT = slotTime.split('T')[1];
+                  if (afterT) {
+                    const timeMatch = afterT.match(/^(\d{2}:\d{2})/);
+                    cleanTime = timeMatch ? timeMatch[1] : null;
+                  }
+                }
+
+                // If not a datetime, try to match time at start
+                if (!cleanTime) {
+                  const timeMatch = slotTime.match(/^(\d{2}:\d{2})/);
+                  cleanTime = timeMatch ? timeMatch[1] : null;
+                }
+
+                // Skip invalid slots
+                if (!cleanTime) {
+                  console.warn(`[GHL] Skipping invalid slot time: ${slotTime}`);
+                  return null;
+                }
 
                 return {
                   date: dateKey,
                   time: cleanTime,  // Store clean HH:MM format
                   startTime: `${dateKey}T${cleanTime}:00`  // Full ISO datetime
                 };
-              });
+              }).filter(slot => slot !== null);  // Remove invalid slots
               slots.push(...daySlots);
             }
           }
