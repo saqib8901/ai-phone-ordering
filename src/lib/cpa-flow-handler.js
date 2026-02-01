@@ -511,6 +511,10 @@ async function bookAppointment(session, callSid) {
               callSid
             });
             console.log('[CPA Flow] GHL appointment synced');
+            // Mark as synced to prevent duplicate sync at call end
+            if (session.appointmentFlow) {
+              session.appointmentFlow.ghlAppointmentSynced = true;
+            }
           } else {
             console.log('[CPA Flow] Skipping GHL appointment sync - no calendarId configured');
           }

@@ -139,12 +139,15 @@ class CRMService {
       }
 
       // 3. Sync appointment (if enabled and appointment was booked)
-      if (crmConfig.syncAppointments && appointmentData && results.contact) {
+      // Skip if already synced by cpa-flow-handler (prevents duplicate GHL appointments)
+      if (crmConfig.syncAppointments && appointmentData && results.contact && !appointmentData.ghlAppointmentSynced) {
         results.appointment = await client.syncAppointment({
           contact: results.contact,
           appointmentData,
           callSid
         });
+      } else if (appointmentData?.ghlAppointmentSynced) {
+        console.log(`[CRM] Skipping appointment sync - already synced during call`);
       }
 
       console.log(`[CRM] Successfully synced call ${callSid} for tenant ${tenantId}`);
