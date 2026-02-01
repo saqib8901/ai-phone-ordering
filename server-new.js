@@ -76,6 +76,16 @@ try {
   // Don't exit - webhooks are optional
 }
 
+// Run GHL calendar ID migration for tenant 8
+try {
+  const calendarMigration = require('./src/lib/migrations/007_add_calendar_id_tenant8');
+  calendarMigration.run();
+  console.log('[Server] GHL calendar ID migration completed successfully');
+} catch (err) {
+  console.error('[Server] GHL calendar ID migration error:', err);
+  // Don't exit - this is just a config update
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
