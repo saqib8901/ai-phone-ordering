@@ -384,6 +384,21 @@ class GoHighLevelClient extends BaseCRMClient {
       const endTimeStr = `${datePart}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00${offset}`;
       console.log(`[GHL] Appointment: ${startTime} to ${endTimeStr} (15 min duration)`);
 
+      // Build appointment notes with recording link if available
+      const baseUrl = process.env.BASE_URL || 'https://your-app.onrender.com';
+      const recordingEnabled = process.env.ENABLE_CALL_RECORDING === 'true';
+
+      let notesContent = '📞 AI Phone Booking\n\n';
+
+      // Add recording link if recording is enabled
+      if (recordingEnabled) {
+        notesContent += `🎙️ Call Recording: ${baseUrl}/twilio/recordings/${callSid}\n\n`;
+      }
+
+      notesContent += `Call SID: ${callSid}\n`;
+      notesContent += `Service: ${serviceType}\n`;
+      notesContent += `Phone: ${contact.phone || 'N/A'}`;
+
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
         calendarId: calendarId,  // Use validated calendarId from top of function
@@ -394,7 +409,7 @@ class GoHighLevelClient extends BaseCRMClient {
         title: serviceType,
         appointmentStatus: 'confirmed',
         address: '', // Optional
-        notes: `Booked via AI phone agent\n\nCall SID: ${callSid}\nService: ${serviceType}\nPhone: ${contact.phone || 'N/A'}`
+        notes: notesContent
       };
 
       console.log(`[GHL] Appointment payload:`, JSON.stringify({ startTime, endTime: endTimeStr, calendarId }));

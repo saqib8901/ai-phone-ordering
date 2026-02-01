@@ -86,6 +86,16 @@ try {
   // Don't exit - this is just a config update
 }
 
+// Run call recordings migration
+try {
+  const recordingsMigration = require('./src/lib/migrations/008_call_recordings');
+  recordingsMigration.run();
+  console.log('[Server] Call recordings migration completed successfully');
+} catch (err) {
+  console.error('[Server] Call recordings migration error:', err);
+  // Don't exit - recordings are optional feature
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');

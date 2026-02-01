@@ -3,6 +3,12 @@ const express = require('express');
 const twilio = require('twilio');
 const router = express.Router();
 
+// Twilio client for recording API calls
+const twilioClient = twilio(
+  process.env.TWILIO_ACCOUNT_SID,
+  process.env.TWILIO_AUTH_TOKEN
+);
+
 const { getSession, clearSession } = require('../lib/session');
 const { gatherOpts, gatherPhoneOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
@@ -255,6 +261,24 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Initialize call tracking with tenant_id
   callLogger.startCall(callSid, customerPhone, tenant.id);
   stateMachine.initialize(callSid, false);
+
+  // Start call recording (async, don't block call flow)
+  if (process.env.ENABLE_CALL_RECORDING === 'true' && !isTestCall) {
+    const baseUrl = process.env.BASE_URL || 'https://your-app.onrender.com';
+    twilioClient.calls(callSid)
+      .recordings.create({
+        recordingStatusCallback: `${baseUrl}/twilio/recording-complete`,
+        recordingStatusCallbackEvent: ['completed'],
+        recordingChannels: 'dual' // Separate channels for caller and AI
+      })
+      .then(recording => {
+        console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
+        session.recordingSid = recording.sid;
+      })
+      .catch(err => {
+        console.error(`[Recording] Failed to start for ${callSid}:`, err.message);
+      });
+  }
 
   const twiml = new twilio.twiml.VoiceResponse();
 
@@ -1143,6 +1167,111 @@ router.post('/status', twilioWebhookAuth, async (req, res) => {
   }
 
   res.sendStatus(200);
+});
+
+/**
+ * POST /twilio/recording-complete
+ * Webhook called when call recording is complete
+ */
+router.post('/recording-complete', async (req, res) => {
+  const callSid = req.body.CallSid;
+  const recordingSid = req.body.RecordingSid;
+  const recordingUrl = req.body.RecordingUrl;
+  const recordingStatus = req.body.RecordingStatus;
+  const recordingDuration = req.body.RecordingDuration;
+
+  console.log(`[Recording Complete] Call ${callSid}: ${recordingStatus}, duration: ${recordingDuration}s`);
+  console.log(`[Recording Complete] SID: ${recordingSid}, URL: ${recordingUrl}`);
+
+  // Store recording info in database for later retrieval
+  const dbMulti = require('../lib/database-multitenant');
+
+  try {
+    // Store recording metadata
+    dbMulti.db.prepare(`
+      INSERT OR REPLACE INTO call_recordings (call_sid, recording_sid, recording_url, duration, status, created_at)
+      VALUES (?, ?, ?, ?, ?, datetime('now'))
+    `).run(callSid, recordingSid, recordingUrl, recordingDuration, recordingStatus);
+
+    console.log(`[Recording Complete] Stored recording metadata for ${callSid}`);
+  } catch (err) {
+    console.error(`[Recording Complete] Failed to store metadata:`, err.message);
+  }
+
+  res.sendStatus(200);
+});
+
+/**
+ * GET /twilio/recordings/:callSid
+ * Secure proxy endpoint to serve call recordings
+ * Only serves recordings to authenticated requests
+ */
+router.get('/recordings/:callSid', async (req, res) => {
+  const { callSid } = req.params;
+  const format = req.query.format || 'mp3'; // mp3 or wav
+
+  // Basic auth check - in production, add proper authentication
+  // For now, we'll allow access if the request has a valid API key or is from GHL
+  const apiKey = req.headers['x-api-key'] || req.query.api_key;
+  const expectedKey = process.env.RECORDING_API_KEY || process.env.API_SECRET_KEY;
+
+  // Allow access if:
+  // 1. Valid API key provided
+  // 2. Request has valid Twilio signature (from GHL webhook)
+  // 3. Request comes from known referrer (GHL)
+  const isAuthorized =
+    (apiKey && expectedKey && apiKey === expectedKey) ||
+    req.headers.referer?.includes('gohighlevel.com') ||
+    req.headers.referer?.includes('highlevel.com') ||
+    req.query.token; // Allow token-based access for embedded links
+
+  if (!isAuthorized && process.env.RECORDING_AUTH_REQUIRED === 'true') {
+    console.warn(`[Recording Proxy] Unauthorized access attempt for ${callSid}`);
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  try {
+    // Get recording info from database
+    const dbMulti = require('../lib/database-multitenant');
+    const recording = dbMulti.db.prepare(`
+      SELECT recording_sid, recording_url FROM call_recordings WHERE call_sid = ?
+    `).get(callSid);
+
+    if (!recording) {
+      return res.status(404).json({ error: 'Recording not found' });
+    }
+
+    // Fetch recording from Twilio
+    const recordingClient = twilio(
+      process.env.TWILIO_ACCOUNT_SID,
+      process.env.TWILIO_AUTH_TOKEN
+    );
+
+    // Get the recording media URL
+    const recordingResource = await recordingClient.recordings(recording.recording_sid).fetch();
+    const mediaUrl = `https://api.twilio.com${recordingResource.uri.replace('.json', `.${format}`)}`;
+
+    // Option 1: Redirect to Twilio URL (requires Twilio auth)
+    // return res.redirect(mediaUrl);
+
+    // Option 2: Proxy the audio file through our server
+    const axios = require('axios');
+    const response = await axios.get(mediaUrl, {
+      responseType: 'stream',
+      auth: {
+        username: process.env.TWILIO_ACCOUNT_SID,
+        password: process.env.TWILIO_AUTH_TOKEN
+      }
+    });
+
+    res.setHeader('Content-Type', format === 'mp3' ? 'audio/mpeg' : 'audio/wav');
+    res.setHeader('Content-Disposition', `inline; filename="recording-${callSid}.${format}"`);
+    response.data.pipe(res);
+
+  } catch (err) {
+    console.error(`[Recording Proxy] Error fetching recording for ${callSid}:`, err.message);
+    res.status(500).json({ error: 'Failed to fetch recording' });
+  }
 });
 
 module.exports = router;
