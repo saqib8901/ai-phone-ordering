@@ -262,26 +262,9 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   callLogger.startCall(callSid, customerPhone, tenant.id);
   stateMachine.initialize(callSid, false);
 
-  // Start call recording (async, with delay to ensure call is in-progress)
-  if (process.env.ENABLE_CALL_RECORDING === 'true' && !isTestCall) {
-    const baseUrl = process.env.BASE_URL || 'https://ai-phone-ordering.onrender.com';
-
-    // Delay recording start by 2 seconds to ensure call is fully connected
-    setTimeout(() => {
-      twilioClient.calls(callSid)
-        .recordings.create({
-          recordingStatusCallback: `${baseUrl}/twilio/recording-complete`,
-          recordingStatusCallbackMethod: 'POST'
-        })
-        .then(recording => {
-          console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
-          session.recordingSid = recording.sid;
-        })
-        .catch(err => {
-          console.error(`[Recording] Failed to start for ${callSid}:`, err.message);
-        });
-    }, 2000);
-  }
+  // Set flag to start recording after response is sent
+  const shouldRecord = process.env.ENABLE_CALL_RECORDING === 'true' && !isTestCall;
+  const recordingBaseUrl = process.env.BASE_URL || 'https://ai-phone-ordering.onrender.com';
 
   const twiml = new twilio.twiml.VoiceResponse();
 
@@ -331,6 +314,27 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Log initial greeting
   callLogger.logMessage(callSid, 'assistant', greeting);
   session.messages.push({ role: 'assistant', content: greeting });
+
+  // Start recording AFTER response is sent (ensures call is in-progress)
+  if (shouldRecord) {
+    res.on('finish', () => {
+      // Wait 3 seconds after TwiML is sent for Twilio to process and put call in-progress
+      setTimeout(() => {
+        twilioClient.calls(callSid)
+          .recordings.create({
+            recordingStatusCallback: `${recordingBaseUrl}/twilio/recording-complete`,
+            recordingStatusCallbackMethod: 'POST'
+          })
+          .then(recording => {
+            console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
+            session.recordingSid = recording.sid;
+          })
+          .catch(err => {
+            console.error(`[Recording] Failed to start for ${callSid}:`, err.message);
+          });
+      }, 3000);
+    });
+  }
 
   res.type('text/xml').send(twiml.toString());
 });
