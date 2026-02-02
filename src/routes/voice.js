@@ -262,21 +262,25 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   callLogger.startCall(callSid, customerPhone, tenant.id);
   stateMachine.initialize(callSid, false);
 
-  // Start call recording (async, don't block call flow)
+  // Start call recording (async, with delay to ensure call is in-progress)
   if (process.env.ENABLE_CALL_RECORDING === 'true' && !isTestCall) {
     const baseUrl = process.env.BASE_URL || 'https://ai-phone-ordering.onrender.com';
-    twilioClient.calls(callSid)
-      .recordings.create({
-        recordingStatusCallback: `${baseUrl}/twilio/recording-complete`,
-        recordingStatusCallbackEvent: ['completed']
-      })
-      .then(recording => {
-        console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
-        session.recordingSid = recording.sid;
-      })
-      .catch(err => {
-        console.error(`[Recording] Failed to start for ${callSid}:`, err.message);
-      });
+
+    // Delay recording start by 2 seconds to ensure call is fully connected
+    setTimeout(() => {
+      twilioClient.calls(callSid)
+        .recordings.create({
+          recordingStatusCallback: `${baseUrl}/twilio/recording-complete`,
+          recordingStatusCallbackMethod: 'POST'
+        })
+        .then(recording => {
+          console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
+          session.recordingSid = recording.sid;
+        })
+        .catch(err => {
+          console.error(`[Recording] Failed to start for ${callSid}:`, err.message);
+        });
+    }, 2000);
   }
 
   const twiml = new twilio.twiml.VoiceResponse();
