@@ -514,7 +514,8 @@ async function bookAppointment(session, callSid) {
                 isNewPatient: !data.is_returning_client,
                 notes: `AI phone booking. Call: ${callSid}`
               },
-              callSid
+              callSid,
+              transcript: session.messages || []
             });
             console.log('[CPA Flow] GHL appointment synced');
             // Mark as synced to prevent duplicate sync at call end

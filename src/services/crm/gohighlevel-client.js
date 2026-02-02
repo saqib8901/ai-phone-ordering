@@ -254,7 +254,7 @@ class GoHighLevelClient extends BaseCRMClient {
    * Sync appointment to GoHighLevel
    * Creates calendar appointment for contact
    */
-  async syncAppointment({ contact, appointmentData, callSid }) {
+  async syncAppointment({ contact, appointmentData, callSid, transcript }) {
     try {
       // Validate calendarId first - required for GHL API
       const calendarId = appointmentData.calendarId || this.calendarId;
@@ -384,20 +384,29 @@ class GoHighLevelClient extends BaseCRMClient {
       const endTimeStr = `${datePart}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00${offset}`;
       console.log(`[GHL] Appointment: ${startTime} to ${endTimeStr} (15 min duration)`);
 
-      // Build appointment notes with recording link if available
-      const baseUrl = process.env.BASE_URL || 'https://your-app.onrender.com';
-      const recordingEnabled = process.env.ENABLE_CALL_RECORDING === 'true';
-
+      // Build appointment notes with transcript
       let notesContent = '📞 AI Phone Booking\n\n';
-
-      // Add recording link if recording is enabled
-      if (recordingEnabled) {
-        notesContent += `🎙️ Call Recording: ${baseUrl}/twilio/recordings/${callSid}\n\n`;
-      }
-
-      notesContent += `Call SID: ${callSid}\n`;
       notesContent += `Service: ${serviceType}\n`;
-      notesContent += `Phone: ${contact.phone || 'N/A'}`;
+      notesContent += `Phone: ${contact.phone || 'N/A'}\n`;
+      notesContent += `Call SID: ${callSid}\n`;
+
+      // Add transcript if available
+      if (transcript && transcript.length > 0) {
+        notesContent += '\n─── Call Transcript ───\n\n';
+        // Format transcript - each message on its own line
+        const formattedTranscript = transcript.map(msg => {
+          const role = msg.role === 'assistant' ? 'AI' : 'Caller';
+          return `${role}: ${msg.content}`;
+        }).join('\n\n');
+
+        // GHL notes have a character limit, truncate if needed (keep under 4000 chars)
+        const maxLength = 3500;
+        if (formattedTranscript.length > maxLength) {
+          notesContent += formattedTranscript.substring(0, maxLength) + '\n\n[...transcript truncated...]';
+        } else {
+          notesContent += formattedTranscript;
+        }
+      }
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {

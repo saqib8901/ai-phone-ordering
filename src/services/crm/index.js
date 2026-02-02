@@ -144,7 +144,8 @@ class CRMService {
         results.appointment = await client.syncAppointment({
           contact: results.contact,
           appointmentData,
-          callSid
+          callSid,
+          transcript: transcript || []
         });
       } else if (appointmentData?.ghlAppointmentSynced) {
         console.log(`[CRM] Skipping appointment sync - already synced during call`);
