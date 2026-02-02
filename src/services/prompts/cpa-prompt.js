@@ -485,15 +485,30 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
-  // Helper to spell out email letter-by-letter for confirmation
+  // Helper to spell out email with phonetic disambiguation for confusable letters
+  // Uses NATO phonetic alphabet for letters that sound similar on phone calls
   const spellOutEmail = (email) => {
+    const phoneticMap = {
+      'b': 'B as in Bob',
+      'd': 'D as in David',
+      'f': 'F as in Frank',
+      'm': 'M as in Mary',
+      'n': 'N as in Nancy',
+      'p': 'P as in Paul',
+      's': 'S as in Sam',
+      't': 'T as in Tom',
+      'v': 'V as in Victor'
+    };
+
     return email.split('').map(char => {
       if (char === '@') return 'at';
       if (char === '.') return 'dot';
       if (char === '-') return 'dash';
       if (char === '_') return 'underscore';
+      // Use phonetic for confusable letters
+      if (phoneticMap[char]) return phoneticMap[char];
       return char;
-    }).join('-');
+    }).join(', ');
   };
 
   // We have name and phone but need email
