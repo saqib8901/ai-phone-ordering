@@ -479,6 +479,18 @@ async function bookAppointment(session, callSid) {
             session.appointmentFlow.calendarId = calendarId;
           }
 
+          // Build custom fields from intake questions
+          const customFields = {};
+          if (data.is_new_client !== undefined) {
+            customFields.is_new_client = data.is_new_client ? 'Yes' : 'No';
+          }
+          if (data.tax_type) {
+            customFields.tax_type = data.tax_type;
+          }
+          if (data.referral_source) {
+            customFields.referral_source = data.referral_source;
+          }
+
           const contactResult = await ghlClient.syncContact({
             firstName: data.first_name,
             lastName: lastName,
@@ -489,7 +501,8 @@ async function bookAppointment(session, callSid) {
               agentTemplate: 'cpa',
               callSid: callSid,
               referralSource: referralSource
-            }
+            },
+            customFields: customFields
           });
 
           console.log(`[CPA Flow] GHL contact synced: ${contactResult.contactId}`);

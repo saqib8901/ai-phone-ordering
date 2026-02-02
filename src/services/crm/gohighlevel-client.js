@@ -24,7 +24,7 @@ class GoHighLevelClient extends BaseCRMClient {
    * Sync contact to GoHighLevel
    * Creates or updates contact in location
    */
-  async syncContact({ firstName, lastName, name, phone, email, metadata }) {
+  async syncContact({ firstName, lastName, name, phone, email, metadata, customFields }) {
     try {
       // Parse name if not split
       const fullName = name || `${firstName || ''} ${lastName || ''}`.trim() || 'Unknown Caller';
@@ -45,6 +45,17 @@ class GoHighLevelClient extends BaseCRMClient {
       // Add email if provided
       if (email) {
         contactData.email = email;
+      }
+
+      // Add custom fields if provided (for intake questions)
+      // GHL custom fields format: { customFields: [{ id: 'field_id', value: 'value' }] }
+      // OR for custom field keys: { customFields: [{ key: 'field_key', field_value: 'value' }] }
+      if (customFields && Object.keys(customFields).length > 0) {
+        contactData.customFields = Object.entries(customFields).map(([key, value]) => ({
+          key: key,
+          field_value: String(value)
+        }));
+        console.log(`[GHL] Adding custom fields to contact:`, JSON.stringify(customFields));
       }
 
       const response = await this.axios.post('/contacts/', contactData);
@@ -390,6 +401,9 @@ class GoHighLevelClient extends BaseCRMClient {
       notesContent += `Phone: ${contact.phone || 'N/A'}\n`;
       notesContent += `Call SID: ${callSid}\n`;
 
+      // Debug: Log transcript info
+      console.log(`[GHL] Transcript received: ${transcript ? transcript.length : 0} messages`);
+
       // Add transcript if available
       if (transcript && transcript.length > 0) {
         notesContent += '\n─── Call Transcript ───\n\n';
@@ -399,6 +413,8 @@ class GoHighLevelClient extends BaseCRMClient {
           return `${role}: ${msg.content}`;
         }).join('\n\n');
 
+        console.log(`[GHL] Formatted transcript length: ${formattedTranscript.length} chars`);
+
         // GHL notes have a character limit, truncate if needed (keep under 4000 chars)
         const maxLength = 3500;
         if (formattedTranscript.length > maxLength) {
@@ -406,7 +422,11 @@ class GoHighLevelClient extends BaseCRMClient {
         } else {
           notesContent += formattedTranscript;
         }
+      } else {
+        console.log(`[GHL] No transcript available for appointment notes`);
       }
+
+      console.log(`[GHL] Total notes length: ${notesContent.length} chars`);
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {

@@ -87,6 +87,9 @@ function getCPAPrompt(session, conversationContext = {}) {
 
   // What we've collected so far
   const collected = [];
+  if (collectedData.is_new_client !== undefined) collected.push(`New client: ${collectedData.is_new_client ? 'Yes' : 'No'}`);
+  if (collectedData.tax_type) collected.push(`Tax type: ${collectedData.tax_type}`);
+  if (collectedData.referral_source) collected.push(`Referral: ${collectedData.referral_source}`);
   if (collectedData.first_name) collected.push(`Name: ${collectedData.first_name} ${collectedData.last_name || ''}`);
   if (collectedData.phone) collected.push(`Phone: ${collectedData.phone}`);
   if (collectedData.email) collected.push(`Email: ${collectedData.email}`);
@@ -94,9 +97,14 @@ function getCPAPrompt(session, conversationContext = {}) {
 
   const collectedInfo = collected.length > 0 ? `\n\nALREADY HAVE: ${collected.join(', ')}` : '';
 
-  // What we still need (in order: first name, last name, phone, email)
+  // What we still need (in order: intake questions first, then contact info)
   const needed = [];
-  if (!collectedData.first_name) needed.push('first name');
+  // Intake questions (asked after time is confirmed, before contact info)
+  if (collectedData.is_new_client === undefined && collectedData.preferred_time) needed.push('is_new_client');
+  if (!collectedData.tax_type && collectedData.is_new_client !== undefined) needed.push('tax_type');
+  if (!collectedData.referral_source && collectedData.tax_type) needed.push('referral_source');
+  // Contact info (asked after intake questions)
+  if (!collectedData.first_name && collectedData.referral_source) needed.push('first name');
   if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
   if (!collectedData.phone && collectedData.last_name) needed.push('phone number');
   if (!collectedData.email && collectedData.phone) needed.push('email address');
@@ -306,12 +314,112 @@ function getCPAFastResponse(speech, session) {
   }
 
   // ============================================================
+  // INTAKE QUESTIONS (asked after time confirmed, before contact info)
+  // ============================================================
+
+  // Question 1: Is this your first time filing with us?
+  if (step === 'collect_info' && collectedData.preferred_time && collectedData.is_new_client === undefined) {
+    // Yes responses
+    if (/^(yes|yeah|yep|first time|new|never)\b/i.test(lower)) {
+      return {
+        reply: "Welcome! Do you have business taxes, personal taxes, or both?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { is_new_client: true }
+      };
+    }
+    // No responses (returning client)
+    if (/^(no|nope|returning|been here|filed before|worked with you)\b/i.test(lower)) {
+      return {
+        reply: "Great to have you back! Do you have business taxes, personal taxes, or both?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { is_new_client: false }
+      };
+    }
+    // Let OpenAI handle other responses
+    return null;
+  }
+
+  // Question 2: Do you have business, personal taxes, or both?
+  if (step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type) {
+    // Business
+    if (/\b(business|company|llc|corp|self.?employed|freelance|1099)\b/i.test(lower) && !/\b(personal|individual|both)\b/i.test(lower)) {
+      return {
+        reply: "Got it, business taxes. How did you hear about us?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { tax_type: 'business' }
+      };
+    }
+    // Personal
+    if (/\b(personal|individual|just me|my own|w.?2)\b/i.test(lower) && !/\b(business|both)\b/i.test(lower)) {
+      return {
+        reply: "Got it, personal taxes. How did you hear about us?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { tax_type: 'personal' }
+      };
+    }
+    // Both
+    if (/\b(both|and|business.*personal|personal.*business)\b/i.test(lower)) {
+      return {
+        reply: "Got it, both business and personal. How did you hear about us?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { tax_type: 'both' }
+      };
+    }
+    // Let OpenAI handle other responses
+    return null;
+  }
+
+  // Question 3: How did you hear about us?
+  if (step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source) {
+    // Common referral sources
+    const referralPatterns = [
+      { pattern: /\b(google|search|online|internet|website)\b/i, source: 'Google/Online' },
+      { pattern: /\b(friend|family|someone|referred|referral|recommendation|colleague|coworker)\b/i, source: 'Referral' },
+      { pattern: /\b(yelp|reviews?)\b/i, source: 'Yelp/Reviews' },
+      { pattern: /\b(facebook|instagram|social media|tiktok)\b/i, source: 'Social Media' },
+      { pattern: /\b(drive by|driving|saw|sign|walked)\b/i, source: 'Drive-by/Sign' },
+      { pattern: /\b(called before|previous|returning|been here)\b/i, source: 'Previous Client' }
+    ];
+
+    for (const { pattern, source } of referralPatterns) {
+      if (pattern.test(lower)) {
+        return {
+          reply: `Thanks! Now can I get your first name?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { referral_source: source }
+        };
+      }
+    }
+
+    // If they said something but we couldn't categorize it, use their response
+    if (lower.length > 2 && lower.length < 100) {
+      // Capitalize first letter
+      const source = speech.charAt(0).toUpperCase() + speech.slice(1);
+      return {
+        reply: `Thanks! Now can I get your first name?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { referral_source: source }
+      };
+    }
+
+    // Let OpenAI handle other responses
+    return null;
+  }
+
+  // ============================================================
   // PRIORITY 1: DATA COLLECTION (when in collect_info step)
   // These patterns MUST be checked first when we need data
   // ============================================================
 
-  // We need first name - try to extract it
-  if (step === 'collect_info' && !collectedData.first_name) {
+  // We need first name - try to extract it (only after intake questions are done)
+  if (step === 'collect_info' && collectedData.referral_source && !collectedData.first_name) {
     const extracted = extractName(lower);
 
     if (extracted) {
@@ -625,7 +733,7 @@ function getCPAFastResponse(speech, session) {
       // If we already have a preferred time from a previous offer, use it
       if (collectedData.preferred_time) {
         return {
-          reply: "Great! Can I get your first name?",
+          reply: "Great! Just a few quick questions. Is this your first time filing with us?",
           mode: "general",
           intent: "appointment",
           collected_data: {} // Keep existing preferred_time
@@ -636,7 +744,7 @@ function getCPAFastResponse(speech, session) {
       if (flow.earliestSlot) {
         const slot = flow.earliestSlot;
         return {
-          reply: "Great! Can I get your first name?",
+          reply: "Great! Just a few quick questions. Is this your first time filing with us?",
           mode: "general",
           intent: "appointment",
           collected_data: {
