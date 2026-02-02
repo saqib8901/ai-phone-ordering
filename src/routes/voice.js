@@ -318,20 +318,26 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Start recording AFTER response is sent (ensures call is in-progress)
   if (shouldRecord) {
     res.on('finish', () => {
-      // Wait 3 seconds after TwiML is sent for Twilio to process and put call in-progress
-      setTimeout(() => {
-        twilioClient.calls(callSid)
-          .recordings.create({
-            recordingStatusCallback: `${recordingBaseUrl}/twilio/recording-complete`,
-            recordingStatusCallbackMethod: 'POST'
-          })
-          .then(recording => {
-            console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
-            session.recordingSid = recording.sid;
-          })
-          .catch(err => {
-            console.error(`[Recording] Failed to start for ${callSid}:`, err.message);
-          });
+      // Wait 5 seconds after TwiML is sent for Twilio to process and put call in-progress
+      setTimeout(async () => {
+        try {
+          // First check call status
+          const callStatus = await twilioClient.calls(callSid).fetch();
+          console.log(`[Recording] Call ${callSid} status: ${callStatus.status}`);
+
+          if (callStatus.status !== 'in-progress') {
+            console.log(`[Recording] Skipping - call not in-progress (status: ${callStatus.status})`);
+            return;
+          }
+
+          // Try recording without callback first to isolate the issue
+          const recording = await twilioClient.calls(callSid).recordings.create();
+          console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
+          session.recordingSid = recording.sid;
+        } catch (err) {
+          console.error(`[Recording] Failed for ${callSid}:`, err.message);
+          if (err.code) console.error(`[Recording] Error code: ${err.code}`);
+        }
       }, 3000);
     });
   }
