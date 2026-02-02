@@ -474,6 +474,11 @@ async function bookAppointment(session, callSid) {
             }
           }
 
+          // Store calendarId in appointmentFlow for potential retry
+          if (session.appointmentFlow && calendarId) {
+            session.appointmentFlow.calendarId = calendarId;
+          }
+
           const contactResult = await ghlClient.syncContact({
             firstName: data.first_name,
             lastName: lastName,
@@ -530,6 +535,10 @@ async function bookAppointment(session, callSid) {
         }
       } catch (e) {
         console.error('[CPA Flow] GHL sync failed:', e.message);
+        // Mark as synced even on failure to prevent duplicate attempts at call end
+        if (session.appointmentFlow) {
+          session.appointmentFlow.ghlAppointmentSynced = true;
+        }
       }
     }
 
