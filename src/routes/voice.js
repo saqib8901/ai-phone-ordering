@@ -264,12 +264,11 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 
   // Start call recording (async, don't block call flow)
   if (process.env.ENABLE_CALL_RECORDING === 'true' && !isTestCall) {
-    const baseUrl = process.env.BASE_URL || 'https://your-app.onrender.com';
+    const baseUrl = process.env.BASE_URL || 'https://ai-phone-ordering.onrender.com';
     twilioClient.calls(callSid)
       .recordings.create({
         recordingStatusCallback: `${baseUrl}/twilio/recording-complete`,
-        recordingStatusCallbackEvent: ['completed'],
-        recordingChannels: 'dual' // Separate channels for caller and AI
+        recordingStatusCallbackEvent: ['completed']
       })
       .then(recording => {
         console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);

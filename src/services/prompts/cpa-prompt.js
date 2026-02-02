@@ -392,8 +392,23 @@ function getCPAFastResponse(speech, session) {
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     // Normalize speech-to-text email: "J O H N at G M A I L dot C O M" -> "john@gmail.com"
     // Also handles: "test one at gmail dot com" -> "test1@gmail.com"
+    // Also handles: "b-m-w-s-o-o-n-1-at-g-m-a-i-l-dot-c-o-m" -> "bmwsoon1@gmail.com"
 
     let normalizedEmail = lower;
+
+    // Step 0: Handle dash-separated letters (from AI read-back)
+    // "b-m-w-s-o-o-n-1-at-g-m-a-i-l-dot-c-o-m" -> "bmwsoon1 at gmail dot com"
+    // First protect "-at-" and "-dot-" patterns
+    normalizedEmail = normalizedEmail
+      .replace(/-at-/gi, ' at ')
+      .replace(/-dot-/gi, ' dot ');
+
+    // Remove dashes between single characters: "b-m-w" -> "bmw"
+    let prevDash = '';
+    while (prevDash !== normalizedEmail) {
+      prevDash = normalizedEmail;
+      normalizedEmail = normalizedEmail.replace(/([a-z0-9])-([a-z0-9])/gi, '$1$2');
+    }
 
     // Step 1: Handle spelled-out letters by removing spaces between single letters
     // "J O H N" -> "JOHN", but preserve words like "at" and "dot"
