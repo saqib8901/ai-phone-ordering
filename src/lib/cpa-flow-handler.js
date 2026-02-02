@@ -479,16 +479,16 @@ async function bookAppointment(session, callSid) {
             session.appointmentFlow.calendarId = calendarId;
           }
 
-          // Build custom fields from intake questions
-          const customFields = {};
+          // Build intake answers object for appointment notes
+          const intakeAnswers = {};
           if (data.is_new_client !== undefined) {
-            customFields.is_new_client = data.is_new_client ? 'Yes' : 'No';
+            intakeAnswers.is_new_client = data.is_new_client ? 'Yes' : 'No';
           }
           if (data.tax_type) {
-            customFields.tax_type = data.tax_type;
+            intakeAnswers.tax_type = data.tax_type;
           }
           if (data.referral_source) {
-            customFields.referral_source = data.referral_source;
+            intakeAnswers.referral_source = data.referral_source;
           }
 
           const contactResult = await ghlClient.syncContact({
@@ -501,8 +501,8 @@ async function bookAppointment(session, callSid) {
               agentTemplate: 'cpa',
               callSid: callSid,
               referralSource: referralSource
-            },
-            customFields: customFields
+            }
+            // NOTE: Custom fields removed - intake answers now go to appointment notes
           });
 
           console.log(`[CPA Flow] GHL contact synced: ${contactResult.contactId}`);
@@ -514,6 +514,10 @@ async function bookAppointment(session, callSid) {
             console.log(`[CPA Flow]   preferredDate: ${data.preferred_date}`);
             console.log(`[CPA Flow]   preferredTime: ${data.preferred_time}`);
             console.log(`[CPA Flow]   serviceType: ${callReason}`);
+
+            // Debug: Log what we're passing
+            console.log(`[CPA Flow] Transcript messages count: ${session.messages?.length || 0}`);
+            console.log(`[CPA Flow] Intake answers:`, JSON.stringify(intakeAnswers));
 
             await ghlClient.syncAppointment({
               contact: {
@@ -530,7 +534,7 @@ async function bookAppointment(session, callSid) {
                 preferredTime: data.preferred_time,
                 isEmergency: false,
                 isNewPatient: !data.is_returning_client,
-                notes: `AI phone booking. Call: ${callSid}`
+                intakeAnswers: intakeAnswers  // Pass intake answers for notes
               },
               callSid,
               transcript: session.messages || []

@@ -395,11 +395,27 @@ class GoHighLevelClient extends BaseCRMClient {
       const endTimeStr = `${datePart}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00${offset}`;
       console.log(`[GHL] Appointment: ${startTime} to ${endTimeStr} (15 min duration)`);
 
-      // Build appointment notes with transcript
+      // Build appointment notes with intake answers and transcript
       let notesContent = '📞 AI Phone Booking\n\n';
       notesContent += `Service: ${serviceType}\n`;
       notesContent += `Phone: ${contact.phone || 'N/A'}\n`;
       notesContent += `Call SID: ${callSid}\n`;
+
+      // Add intake answers to notes (these appear in appointment details in GHL)
+      const intakeAnswers = appointmentData.intakeAnswers || {};
+      if (Object.keys(intakeAnswers).length > 0) {
+        notesContent += '\n─── Intake Questions ───\n\n';
+        if (intakeAnswers.is_new_client) {
+          notesContent += `New Client: ${intakeAnswers.is_new_client}\n`;
+        }
+        if (intakeAnswers.tax_type) {
+          notesContent += `Tax Type: ${intakeAnswers.tax_type}\n`;
+        }
+        if (intakeAnswers.referral_source) {
+          notesContent += `How They Heard About Us: ${intakeAnswers.referral_source}\n`;
+        }
+        console.log(`[GHL] Added intake answers to notes:`, JSON.stringify(intakeAnswers));
+      }
 
       // Debug: Log transcript info
       console.log(`[GHL] Transcript received: ${transcript ? transcript.length : 0} messages`);
@@ -427,6 +443,7 @@ class GoHighLevelClient extends BaseCRMClient {
       }
 
       console.log(`[GHL] Total notes length: ${notesContent.length} chars`);
+      console.log(`[GHL] Notes preview (first 500 chars):\n${notesContent.substring(0, 500)}`);
 
       // GoHighLevel API v2: Create appointment
       const appointmentPayload = {
