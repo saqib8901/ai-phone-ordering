@@ -714,7 +714,7 @@ function getCPAFastResponse(speech, session) {
     // DON'T match: "hi I need help", "hello this is John"
     if (/^(hi|hello|hey|good morning|good afternoon|good evening)(\s*(there)?)?[.!]?$/i.test(lower)) {
       return {
-        reply: "Thanks for calling Ahad and Co CPA. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?",
+        reply: "Thanks for calling Ahad and Co CPA firm. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?",
         mode: "general",
         intent: "appointment",
         collected_data: {}

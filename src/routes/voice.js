@@ -291,7 +291,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   let greeting;
   if (isCPATemplate) {
     // CPA greeting - no language selection, professional tone
-    greeting = `Thanks for calling Ahad and Co CPA. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?`;
+    greeting = `Thanks for calling Ahad and Co CPA firm. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?`;
 
     // CRITICAL: Mark language as confirmed for CPA to skip language selection in /assistant
     session.languageConfirmed = true;
