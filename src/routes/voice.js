@@ -1018,9 +1018,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       flowComplete = await cpaFlowHandler.handleAppointmentFlow(twiml, session, callSid, parsed.data);
 
       if (flowComplete) {
-        // Appointment booked - AI should say goodbye
-        const gather = twiml.gather(gatherOpts(session));
-        await sayWithElevenLabs(gather, reply, { session, callSid });
+        // Appointment booked - say goodbye and hang up immediately (no gather)
+        await sayWithElevenLabs(twiml, reply, { session, callSid });
         twiml.hangup();
 
         session.messages.push({ role: 'assistant', content: reply });
@@ -1034,9 +1033,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       flowComplete = await cpaFlowHandler.handleMessageFlow(twiml, session, callSid, parsed.data);
 
       if (flowComplete) {
-        // Message sent - AI should say goodbye
-        const gather = twiml.gather(gatherOpts(session));
-        await sayWithElevenLabs(gather, reply, { session, callSid });
+        // Message sent - say goodbye and hang up immediately (no gather)
+        await sayWithElevenLabs(twiml, reply, { session, callSid });
         twiml.hangup();
 
         session.messages.push({ role: 'assistant', content: reply });
@@ -1048,6 +1046,20 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       }
     } else if (session.cpaIntent === 'inquiry' || session.cpaIntent === 'escalation') {
       await cpaFlowHandler.handleInquiryFlow(twiml, session, callSid, session.cpaIntent);
+    }
+
+    // Handle "end" intent - user said goodbye, hang up after reply
+    if (parsed.data.intent === 'end') {
+      // Say goodbye and hang up immediately (no gather)
+      await sayWithElevenLabs(twiml, reply, { session, callSid });
+      twiml.hangup();
+
+      session.messages.push({ role: 'assistant', content: reply });
+      callLogger.logMessage(callSid, 'assistant', reply);
+      callLogger.endCall(callSid, 'user_ended', null, false, null, session);
+
+      log({ path: 'cpa_user_goodbye' });
+      return res.type('text/xml').send(twiml.toString());
     }
   }
 
