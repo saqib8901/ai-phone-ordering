@@ -343,34 +343,53 @@ function getCPAFastResponse(speech, session) {
 
   // Question 2: Do you have business, personal taxes, or both?
   if (step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type) {
-    // Business
+    // Helper to store exact response (summarized if too long)
+    const storeExactResponse = (response, maxLen = 50) => {
+      if (response.length <= maxLen) {
+        // Capitalize first letter
+        return response.charAt(0).toUpperCase() + response.slice(1);
+      }
+      // Truncate and add ellipsis
+      return response.charAt(0).toUpperCase() + response.slice(1, maxLen - 3) + '...';
+    };
+
+    // Business patterns
     if (/\b(business|company|llc|corp|self.?employed|freelance|1099)\b/i.test(lower) && !/\b(personal|individual|both)\b/i.test(lower)) {
       return {
-        reply: "Got it, business taxes. How did you hear about us?",
+        reply: "Got it. How did you hear about us?",
         mode: "general",
         intent: "appointment",
-        collected_data: { tax_type: 'business' }
+        collected_data: { tax_type: storeExactResponse(speech) }
       };
     }
-    // Personal
+    // Personal patterns
     if (/\b(personal|individual|just me|my own|w.?2)\b/i.test(lower) && !/\b(business|both)\b/i.test(lower)) {
       return {
-        reply: "Got it, personal taxes. How did you hear about us?",
+        reply: "Got it. How did you hear about us?",
         mode: "general",
         intent: "appointment",
-        collected_data: { tax_type: 'personal' }
+        collected_data: { tax_type: storeExactResponse(speech) }
       };
     }
-    // Both
+    // Both patterns
     if (/\b(both|and|business.*personal|personal.*business)\b/i.test(lower)) {
       return {
-        reply: "Got it, both business and personal. How did you hear about us?",
+        reply: "Got it. How did you hear about us?",
         mode: "general",
         intent: "appointment",
-        collected_data: { tax_type: 'both' }
+        collected_data: { tax_type: storeExactResponse(speech) }
       };
     }
-    // Let OpenAI handle other responses
+    // Any other response - store exactly what they said
+    if (lower.length > 2 && lower.length < 200) {
+      return {
+        reply: "Got it. How did you hear about us?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { tax_type: storeExactResponse(speech) }
+      };
+    }
+    // Let OpenAI handle very short or very long responses
     return null;
   }
 
