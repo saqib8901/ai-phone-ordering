@@ -536,107 +536,137 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
-  // Helper to spell out email with phonetic disambiguation for confusable letters
-  // Uses NATO phonetic alphabet for letters that sound similar on phone calls
-  const spellOutEmail = (email) => {
-    const phoneticMap = {
-      'b': 'B as in Bob',
-      'd': 'D as in David',
-      'f': 'F as in Frank',
-      'm': 'M as in Mary',
-      'n': 'N as in Nancy',
-      'p': 'P as in Paul',
-      's': 'S as in Sam',
-      't': 'T as in Tom',
-      'v': 'V as in Victor'
+  // Helper to format email for natural phone confirmation
+  // Reads email in a clear, natural way with phonetic only where truly needed
+  const formatEmailForConfirmation = (email) => {
+    const [username, domain] = email.split('@');
+    if (!domain) return email;
+
+    const [domainName, ...tldParts] = domain.split('.');
+    const tld = tldParts.join('.');
+
+    // Common domains we can say naturally
+    const naturalDomains = ['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'aol', 'msn', 'live'];
+
+    // Only these letter pairs sound identical on phone - use phonetic
+    const confusablePairs = {
+      'b': 'B as in Bob', 'd': 'D as in David',    // b/d sound alike
+      'm': 'M as in Mike', 'n': 'N as in Nancy',   // m/n sound alike
+      'f': 'F as in Frank', 's': 'S as in Sam'     // f/s can sound alike
     };
 
-    return email.split('').map(char => {
-      if (char === '@') return 'at';
-      if (char === '.') return 'dot';
-      if (char === '-') return 'dash';
-      if (char === '_') return 'underscore';
-      // Use phonetic for confusable letters
-      if (phoneticMap[char]) return phoneticMap[char];
-      return char;
-    }).join(', ');
+    // Spell out username clearly
+    const spellUsername = (str) => {
+      const parts = [];
+      for (const char of str) {
+        if (char === '.') parts.push('dot');
+        else if (char === '-') parts.push('dash');
+        else if (char === '_') parts.push('underscore');
+        else if (/[0-9]/.test(char)) parts.push(char);
+        else if (confusablePairs[char]) parts.push(confusablePairs[char]);
+        else parts.push(char.toUpperCase());
+      }
+      return parts.join(', ');
+    };
+
+    // Format the domain - say common ones naturally
+    const domainPart = naturalDomains.includes(domainName)
+      ? domainName
+      : domainName.split('').map(c => c.toUpperCase()).join(', ');
+
+    // Common TLDs
+    const tldPart = { 'com': 'dot com', 'net': 'dot net', 'org': 'dot org', 'edu': 'dot edu', 'gov': 'dot gov' }[tld] || `dot ${tld}`;
+
+    return `${spellUsername(username)}, at, ${domainPart}, ${tldPart}`;
   };
 
   // We have name and phone but need email
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
-    // Normalize speech-to-text email: "J O H N at G M A I L dot C O M" -> "john@gmail.com"
-    // Also handles: "test one at gmail dot com" -> "test1@gmail.com"
-    // Also handles: "b-m-w-s-o-o-n-1-at-g-m-a-i-l-dot-c-o-m" -> "bmwsoon1@gmail.com"
+    let normalizedEmail = lower.trim();
 
-    let normalizedEmail = lower;
-
-    // Step 0: Handle dash-separated letters (from AI read-back)
-    // "b-m-w-s-o-o-n-1-at-g-m-a-i-l-dot-c-o-m" -> "bmwsoon1 at gmail dot com"
-    // First protect "-at-" and "-dot-" patterns
+    // Step 1: Handle common speech patterns
     normalizedEmail = normalizedEmail
-      .replace(/-at-/gi, ' at ')
-      .replace(/-dot-/gi, ' dot ');
+      // "at sign" or "at symbol" -> @
+      .replace(/\bat\s*(sign|symbol)\b/gi, '@')
+      // "dot com" as one phrase
+      .replace(/\bdot\s*com\b/gi, '.com')
+      .replace(/\bdot\s*net\b/gi, '.net')
+      .replace(/\bdot\s*org\b/gi, '.org')
+      // Common domains said as words
+      .replace(/\bg\s*mail\b/gi, 'gmail')
+      .replace(/\byahoo\b/gi, 'yahoo')
+      .replace(/\boutlook\b/gi, 'outlook')
+      .replace(/\bhot\s*mail\b/gi, 'hotmail')
+      .replace(/\bi\s*cloud\b/gi, 'icloud');
 
-    // Remove dashes between single characters: "b-m-w" -> "bmw"
-    let prevDash = '';
-    while (prevDash !== normalizedEmail) {
-      prevDash = normalizedEmail;
+    // Step 2: Convert number words to digits
+    const numberWords = {
+      'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
+      'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9'
+    };
+    for (const [word, digit] of Object.entries(numberWords)) {
+      normalizedEmail = normalizedEmail.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);
+    }
+
+    // Step 3: Handle dash-separated letters (from confirmation read-back)
+    // "j-o-h-n-at-gmail-dot-com" -> "john@gmail.com"
+    normalizedEmail = normalizedEmail
+      .replace(/-at-/gi, '@')
+      .replace(/-dot-/gi, '.');
+
+    // Remove remaining dashes between single chars: "j-o-h-n" -> "john"
+    let prev = '';
+    while (prev !== normalizedEmail) {
+      prev = normalizedEmail;
       normalizedEmail = normalizedEmail.replace(/([a-z0-9])-([a-z0-9])/gi, '$1$2');
     }
 
-    // Step 1: Handle spelled-out letters by removing spaces between single letters
-    // "J O H N" -> "JOHN", but preserve words like "at" and "dot"
-    // First, protect "at" and "dot" by replacing them with placeholders
+    // Step 4: Handle spelled-out letters with spaces
+    // Protect "at" and common words first
     normalizedEmail = normalizedEmail
       .replace(/\bat\b/gi, '___AT___')
-      .replace(/\bdot\b/gi, '___DOT___');
+      .replace(/\bdot\b/gi, '___DOT___')
+      .replace(/\bgmail\b/gi, '___GMAIL___')
+      .replace(/\byahoo\b/gi, '___YAHOO___')
+      .replace(/\boutlook\b/gi, '___OUTLOOK___')
+      .replace(/\bhotmail\b/gi, '___HOTMAIL___')
+      .replace(/\bicloud\b/gi, '___ICLOUD___');
 
-    // Remove spaces between single letters: "J O H N" -> "JOHN"
-    // Match pattern: single letter followed by space(s) and another single letter
-    let prevEmail = '';
-    while (prevEmail !== normalizedEmail) {
-      prevEmail = normalizedEmail;
-      normalizedEmail = normalizedEmail.replace(/\b([a-z])\s+([a-z])\b/gi, '$1$2');
+    // Remove spaces between single letters: "j o h n" -> "john"
+    prev = '';
+    while (prev !== normalizedEmail) {
+      prev = normalizedEmail;
+      normalizedEmail = normalizedEmail.replace(/\b([a-z0-9])\s+([a-z0-9])\b/gi, '$1$2');
     }
 
-    // Step 2: Restore and convert placeholders
+    // Restore placeholders
     normalizedEmail = normalizedEmail
       .replace(/___AT___/g, '@')
-      .replace(/___DOT___/g, '.');
+      .replace(/___DOT___/g, '.')
+      .replace(/___GMAIL___/g, 'gmail')
+      .replace(/___YAHOO___/g, 'yahoo')
+      .replace(/___OUTLOOK___/g, 'outlook')
+      .replace(/___HOTMAIL___/g, 'hotmail')
+      .replace(/___ICLOUD___/g, 'icloud');
 
-    // Step 3: Convert number words to digits
-    normalizedEmail = normalizedEmail
-      .replace(/\bone\b/gi, '1')
-      .replace(/\btwo\b/gi, '2')
-      .replace(/\bthree\b/gi, '3')
-      .replace(/\bfour\b/gi, '4')
-      .replace(/\bfive\b/gi, '5')
-      .replace(/\bsix\b/gi, '6')
-      .replace(/\bseven\b/gi, '7')
-      .replace(/\beight\b/gi, '8')
-      .replace(/\bnine\b/gi, '9')
-      .replace(/\bzero\b/gi, '0');
-
-    // Step 4: Remove any remaining spaces
+    // Step 5: Remove remaining spaces and clean up
     normalizedEmail = normalizedEmail.replace(/\s+/g, '');
 
-    // Email pattern
+    // Step 6: Try to extract a valid email
     const emailMatch = normalizedEmail.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
     if (emailMatch) {
       const email = emailMatch[1].toLowerCase();
-
-      // Spell out the email letter-by-letter for confirmation
-      const spelledEmail = spellOutEmail(email);
+      const confirmation = formatEmailForConfirmation(email);
 
       return {
-        reply: `I have that as ${spelledEmail}. Is that correct?`,
+        reply: `I have ${confirmation}. Is that correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: email, email_pending_confirmation: true }
       };
     }
 
-    // Let OpenAI handle other responses when we need email
+    // Let OpenAI handle if we couldn't parse an email
     return null;
   }
 
