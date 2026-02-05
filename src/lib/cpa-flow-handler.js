@@ -14,6 +14,7 @@ const { checkGuardrails } = require('./security');
 const { isReturningClient } = require('./customers');
 const webhookSender = require('../services/webhook-sender');
 const dbMulti = require('./database-multitenant');
+const callLogger = require('../services/call-logger');
 
 /**
  * Normalize email from speech-to-text
@@ -577,8 +578,19 @@ async function bookAppointment(session, callSid) {
             console.log(`[CPA Flow]   preferredTime: ${data.preferred_time}`);
             console.log(`[CPA Flow]   serviceType: ${callReason}`);
 
+            // Get transcript - prefer session.messages, fallback to callLogger
+            let transcript = session.messages || [];
+            if (transcript.length === 0) {
+              // Try to get transcript from callLogger
+              const callData = callLogger.getActiveCall(callSid);
+              if (callData && callData.transcript && callData.transcript.length > 0) {
+                transcript = callData.transcript;
+                console.log(`[CPA Flow] Using callLogger transcript: ${transcript.length} messages`);
+              }
+            }
+
             // Debug: Log what we're passing
-            console.log(`[CPA Flow] Transcript messages count: ${session.messages?.length || 0}`);
+            console.log(`[CPA Flow] Transcript messages count: ${transcript.length}`);
             console.log(`[CPA Flow] Intake answers:`, JSON.stringify(intakeAnswers));
 
             // Try to sync appointment with retry logic for slot conflicts
@@ -606,7 +618,7 @@ async function bookAppointment(session, callSid) {
                     intakeAnswers: intakeAnswers
                   },
                   callSid,
-                  transcript: session.messages || []
+                  transcript: transcript
                 });
                 console.log('[CPA Flow] GHL appointment synced successfully');
                 appointmentSynced = true;
