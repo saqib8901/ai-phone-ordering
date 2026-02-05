@@ -146,15 +146,22 @@ async function checkCalendarAvailability(session) {
 
       // Filter slots to only include those within business hours
       const filteredSlots = slots.filter(slot => {
-        // Build datetime from slot - date+time is most reliable
+        // IMPORTANT: Use startTime with timezone offset first (e.g., "2026-02-18T11:00:00-05:00")
+        // This preserves the Eastern timezone. Using date+time without offset treats it as UTC!
         let slotTime;
-        if (slot.date && slot.time) {
-          // Clean the time - extract just HH:MM from any format
+        if (slot.startTime && slot.startTime.includes('T')) {
+          // startTime has full ISO format with timezone - use it directly
+          slotTime = new Date(slot.startTime);
+        } else if (slot.date && slot.time) {
+          // Fallback: Build from date+time, but add Eastern timezone offset
           const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
           const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
-          slotTime = new Date(`${slot.date}T${cleanTime}:00`);
-        } else if (slot.startTime && slot.startTime.includes('T')) {
-          slotTime = new Date(slot.startTime);
+          // Determine timezone offset for Eastern time
+          const slotDate = new Date(`${slot.date}T12:00:00`);
+          const month = slotDate.getMonth();
+          const isDST = month >= 2 && month <= 10; // March-November
+          const tzOffset = isDST ? '-04:00' : '-05:00';
+          slotTime = new Date(`${slot.date}T${cleanTime}:00${tzOffset}`);
         } else {
           slotTime = new Date(slot.startTime || slot.time || new Date());
         }
