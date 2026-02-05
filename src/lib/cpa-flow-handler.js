@@ -109,6 +109,10 @@ async function checkCalendarAvailability(session) {
     return; // Already checked
   }
 
+  // Clear previous slot data before re-fetching (important for retry logic)
+  flow.earliestSlot = null;
+  flow.availableSlots = [];
+
   try {
     const crmService = require('../services/crm');
     const ghlClient = crmService.getClient(session.tenantId);
@@ -613,6 +617,9 @@ async function bookAppointment(session, callSid) {
                   console.log(`[CPA Flow] Slot no longer available (attempt ${retryCount}/${maxRetries + 1}), fetching fresh availability...`);
 
                   if (retryCount <= maxRetries) {
+                    // Store the failed slot time for comparison
+                    const failedSlotTime = data.preferred_time;
+
                     // Re-fetch availability to get fresh slots
                     flow.availabilityChecked = false;
                     await checkCalendarAvailability(session);
@@ -620,15 +627,38 @@ async function bookAppointment(session, callSid) {
                     // Update preferred_time with new earliest slot
                     if (flow.earliestSlot) {
                       const slot = flow.earliestSlot;
+                      let newSlotTime = null;
+
                       if (slot.startTime) {
-                        data.preferred_time = slot.startTime;
+                        newSlotTime = slot.startTime;
                         data.preferred_date = slot.date || slot.startTime.split('T')[0];
                       } else if (slot.date && slot.time) {
                         const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
                         const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
-                        data.preferred_time = `${slot.date}T${cleanTime}:00`;
+                        newSlotTime = `${slot.date}T${cleanTime}:00`;
                         data.preferred_date = slot.date;
                       }
+
+                      // Check if we got the same slot back (shouldn't happen but check anyway)
+                      if (newSlotTime && newSlotTime === failedSlotTime) {
+                        console.log(`[CPA Flow] Warning: Got same slot back (${newSlotTime}), trying next slot if available`);
+                        // Try to get a different slot from available slots
+                        if (flow.availableSlots && flow.availableSlots.length > 1) {
+                          const alternateSlot = flow.availableSlots[1];
+                          if (alternateSlot.startTime) {
+                            newSlotTime = alternateSlot.startTime;
+                            data.preferred_date = alternateSlot.date || alternateSlot.startTime.split('T')[0];
+                          } else if (alternateSlot.date && alternateSlot.time) {
+                            const altTimeMatch = alternateSlot.time.match(/^(\d{2}:\d{2})/);
+                            const altCleanTime = altTimeMatch ? altTimeMatch[1] : alternateSlot.time.substring(0, 5);
+                            newSlotTime = `${alternateSlot.date}T${altCleanTime}:00`;
+                            data.preferred_date = alternateSlot.date;
+                          }
+                          console.log(`[CPA Flow] Using alternate slot: ${newSlotTime}`);
+                        }
+                      }
+
+                      data.preferred_time = newSlotTime;
                       console.log(`[CPA Flow] Retrying with new slot: ${data.preferred_time}`);
                     } else {
                       console.log('[CPA Flow] No new slots available after refresh');
