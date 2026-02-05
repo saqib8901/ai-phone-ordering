@@ -320,10 +320,15 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
   const hasPhone = data.phone;
   const hasEmail = data.email;
   const isConfirmed = data.confirmed === true;
+  const hasTimeSlot = data.preferred_time || flow.earliestSlot;
 
-  // Update step - need name, phone, AND email before booking
-  if (isConfirmed && hasName && hasPhone && hasEmail) {
+  // Update step - need name, phone, email, AND time slot before booking
+  if (isConfirmed && hasName && hasPhone && hasEmail && hasTimeSlot) {
     flow.step = 'book';
+  } else if (isConfirmed && hasName && hasPhone && hasEmail && !hasTimeSlot) {
+    // User confirmed but no slot - shouldn't book yet
+    console.log('[CPA Flow] Confirmed but no time slot - need to collect slot first');
+    flow.step = 'collect_info';
   } else if (hasPhone || hasEmail || (data.first_name && !data.last_name)) {
     flow.step = 'collect_info';
   } else if (data.preferred_date || data.preferred_time || data.first_name) {
@@ -360,6 +365,23 @@ async function bookAppointment(session, callSid) {
   if (!data.first_name || !data.phone) {
     console.error('[CPA Flow] Cannot book - missing required fields');
     return false;
+  }
+
+  // If preferred_time is not set, use earliestSlot as fallback
+  if (!data.preferred_time && flow.earliestSlot) {
+    console.log('[CPA Flow] preferred_time not set, using earliestSlot');
+    const slot = flow.earliestSlot;
+    if (slot.startTime) {
+      data.preferred_time = slot.startTime;
+      data.preferred_date = slot.date || slot.startTime.split('T')[0];
+    } else if (slot.date && slot.time) {
+      // Build ISO datetime from date + time
+      const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+      const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+      data.preferred_time = `${slot.date}T${cleanTime}:00`;
+      data.preferred_date = slot.date;
+    }
+    console.log(`[CPA Flow] Set preferred_time from earliestSlot: ${data.preferred_time}`);
   }
 
   try {
