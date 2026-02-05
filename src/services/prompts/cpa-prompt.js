@@ -721,22 +721,31 @@ function getCPAFastResponse(speech, session) {
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
       // Format the appointment time from user's selected slot (preferred_time) or earliest slot
       let appointmentInfo = '';
+      let confirmData = { confirmed: true };
+
       if (collectedData.preferred_time) {
         const apptDate = new Date(collectedData.preferred_time);
         const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
         const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         appointmentInfo = ` for ${dateStr} at ${timeStr}`;
+        // preferred_time already set, just confirm
       } else if (flow.earliestSlot) {
-        const apptDate = parseSlotDate(flow.earliestSlot);
+        // CRITICAL: Also SET the preferred_time, not just display it!
+        const slot = flow.earliestSlot;
+        const apptDate = parseSlotDate(slot);
         const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
         const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         appointmentInfo = ` for ${dateStr} at ${timeStr}`;
+        // SET the preferred_time from earliestSlot
+        confirmData.preferred_date = slot.date || null;
+        confirmData.preferred_time = buildSlotISODateTime(slot);
+        console.log(`[CPA Fast] Setting preferred_time from earliestSlot at confirmation: ${confirmData.preferred_time}`);
       }
       return {
         reply: `Perfect! Your appointment${appointmentInfo} is booked. You'll receive a confirmation shortly. Thanks for calling Ahad and Co!`,
         mode: "general",
         intent: "appointment",
-        collected_data: { confirmed: true }
+        collected_data: confirmData
       };
     }
 
