@@ -596,10 +596,12 @@ async function bookAppointment(session, callSid) {
             // Try to sync appointment with retry logic for slot conflicts
             let appointmentSynced = false;
             let retryCount = 0;
-            const maxRetries = 2;
+            const maxRetries = 3;
+            const failedSlots = new Set(); // Track all failed slot times
 
             while (!appointmentSynced && retryCount <= maxRetries) {
               try {
+                console.log(`[CPA Flow] Booking attempt ${retryCount + 1}/${maxRetries + 1} with slot: ${data.preferred_time}`);
                 await ghlClient.syncAppointment({
                   contact: {
                     id: contactResult.contactId,
@@ -631,57 +633,60 @@ async function bookAppointment(session, callSid) {
                 const errorMsg = appointmentError.message || '';
 
                 // Check if it's a slot availability error
-                if (errorMsg.includes('no longer available') || errorMsg.includes('slot') && errorMsg.includes('unavailable')) {
+                if (errorMsg.includes('no longer available') || (errorMsg.includes('slot') && errorMsg.includes('unavailable'))) {
+                  // Track this failed slot
+                  if (data.preferred_time) {
+                    failedSlots.add(data.preferred_time);
+                    // Also add normalized version (without seconds/timezone variations)
+                    const normalizedTime = data.preferred_time.substring(0, 16); // "YYYY-MM-DDTHH:MM"
+                    failedSlots.add(normalizedTime);
+                  }
+
                   retryCount++;
-                  console.log(`[CPA Flow] Slot no longer available (attempt ${retryCount}/${maxRetries + 1}), fetching fresh availability...`);
+                  console.log(`[CPA Flow] Slot no longer available (attempt ${retryCount}/${maxRetries + 1})`);
+                  console.log(`[CPA Flow] Failed slots so far: ${Array.from(failedSlots).join(', ')}`);
 
                   if (retryCount <= maxRetries) {
-                    // Store the failed slot time for comparison
-                    const failedSlotTime = data.preferred_time;
-
                     // Re-fetch availability to get fresh slots
                     flow.availabilityChecked = false;
                     await checkCalendarAvailability(session);
 
-                    // Update preferred_time with new earliest slot
-                    if (flow.earliestSlot) {
-                      const slot = flow.earliestSlot;
-                      let newSlotTime = null;
+                    // Find a slot that hasn't failed yet
+                    let foundNewSlot = false;
+                    if (flow.availableSlots && flow.availableSlots.length > 0) {
+                      for (const slot of flow.availableSlots) {
+                        let slotTime = null;
+                        let slotDate = null;
 
-                      if (slot.startTime) {
-                        newSlotTime = slot.startTime;
-                        data.preferred_date = slot.date || slot.startTime.split('T')[0];
-                      } else if (slot.date && slot.time) {
-                        const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
-                        const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
-                        newSlotTime = `${slot.date}T${cleanTime}:00`;
-                        data.preferred_date = slot.date;
-                      }
+                        if (slot.startTime) {
+                          slotTime = slot.startTime;
+                          slotDate = slot.date || slot.startTime.split('T')[0];
+                        } else if (slot.date && slot.time) {
+                          const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+                          const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+                          slotTime = `${slot.date}T${cleanTime}:00`;
+                          slotDate = slot.date;
+                        }
 
-                      // Check if we got the same slot back (shouldn't happen but check anyway)
-                      if (newSlotTime && newSlotTime === failedSlotTime) {
-                        console.log(`[CPA Flow] Warning: Got same slot back (${newSlotTime}), trying next slot if available`);
-                        // Try to get a different slot from available slots
-                        if (flow.availableSlots && flow.availableSlots.length > 1) {
-                          const alternateSlot = flow.availableSlots[1];
-                          if (alternateSlot.startTime) {
-                            newSlotTime = alternateSlot.startTime;
-                            data.preferred_date = alternateSlot.date || alternateSlot.startTime.split('T')[0];
-                          } else if (alternateSlot.date && alternateSlot.time) {
-                            const altTimeMatch = alternateSlot.time.match(/^(\d{2}:\d{2})/);
-                            const altCleanTime = altTimeMatch ? altTimeMatch[1] : alternateSlot.time.substring(0, 5);
-                            newSlotTime = `${alternateSlot.date}T${altCleanTime}:00`;
-                            data.preferred_date = alternateSlot.date;
+                        if (slotTime) {
+                          const normalizedSlotTime = slotTime.substring(0, 16);
+                          // Check if this slot hasn't failed before
+                          if (!failedSlots.has(slotTime) && !failedSlots.has(normalizedSlotTime)) {
+                            data.preferred_time = slotTime;
+                            data.preferred_date = slotDate;
+                            foundNewSlot = true;
+                            console.log(`[CPA Flow] Found new untried slot: ${slotTime}`);
+                            break;
+                          } else {
+                            console.log(`[CPA Flow] Skipping already-failed slot: ${slotTime}`);
                           }
-                          console.log(`[CPA Flow] Using alternate slot: ${newSlotTime}`);
                         }
                       }
+                    }
 
-                      data.preferred_time = newSlotTime;
-                      console.log(`[CPA Flow] Retrying with new slot: ${data.preferred_time}`);
-                    } else {
-                      console.log('[CPA Flow] No new slots available after refresh');
-                      ghlSyncError = 'No available slots found';
+                    if (!foundNewSlot) {
+                      console.log('[CPA Flow] No new untried slots available');
+                      ghlSyncError = 'All available slots have been tried';
                       break;
                     }
                   } else {
