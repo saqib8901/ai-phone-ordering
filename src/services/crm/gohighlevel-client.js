@@ -462,7 +462,19 @@ class GoHighLevelClient extends BaseCRMClient {
 
       const response = await this.axios.post('/calendars/events/appointments', appointmentPayload);
 
-      const appointmentId = response.data.id;
+      // Log full response for debugging
+      console.log(`[GHL] Appointment API response status: ${response.status}`);
+      console.log(`[GHL] Appointment API response data:`, JSON.stringify(response.data));
+
+      const appointmentId = response.data?.id;
+
+      // Validate that appointment was actually created
+      if (!appointmentId) {
+        console.error('[GHL] Appointment API returned success but no appointment ID');
+        console.error('[GHL] Response data:', JSON.stringify(response.data));
+        throw new Error('GHL did not return appointment ID - appointment may not have been created');
+      }
+
       this.logSync('Appointment', true, { appointmentId, serviceType, startTime });
 
       return { appointmentId };

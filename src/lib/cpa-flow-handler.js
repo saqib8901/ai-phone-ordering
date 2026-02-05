@@ -476,7 +476,10 @@ async function bookAppointment(session, callSid) {
       console.error('[CPA Flow] Email failed:', e.message);
     }
 
-    // Sync to GHL (non-blocking)
+    // Sync to GHL - track success/failure
+    let ghlSyncSucceeded = false;
+    let ghlSyncError = null;
+
     if (session.tenantSettings?.crm_sync_enabled && session.tenantSettings?.crm_provider === 'gohighlevel') {
       try {
         const crmService = require('../services/crm');
@@ -561,24 +564,42 @@ async function bookAppointment(session, callSid) {
               callSid,
               transcript: session.messages || []
             });
-            console.log('[CPA Flow] GHL appointment synced');
+            console.log('[CPA Flow] GHL appointment synced successfully');
+            ghlSyncSucceeded = true;
             // Mark as synced to prevent duplicate sync at call end
             if (session.appointmentFlow) {
               session.appointmentFlow.ghlAppointmentSynced = true;
             }
           } else {
             console.log('[CPA Flow] Skipping GHL appointment sync - no calendarId configured');
+            ghlSyncError = 'No calendar ID configured';
           }
 
           console.log('[CPA Flow] GHL sync complete');
+        } else {
+          console.log('[CPA Flow] GHL client not available');
+          ghlSyncError = 'GHL client not available';
         }
       } catch (e) {
         console.error('[CPA Flow] GHL sync failed:', e.message);
+        console.error('[CPA Flow] GHL sync error details:', e.stack);
+        ghlSyncError = e.message;
         // Mark as synced even on failure to prevent duplicate attempts at call end
         if (session.appointmentFlow) {
           session.appointmentFlow.ghlAppointmentSynced = true;
         }
       }
+    } else {
+      console.log('[CPA Flow] GHL sync skipped - not enabled or not configured');
+      console.log(`[CPA Flow] crm_sync_enabled: ${session.tenantSettings?.crm_sync_enabled}`);
+      console.log(`[CPA Flow] crm_provider: ${session.tenantSettings?.crm_provider}`);
+    }
+
+    // Log final sync status
+    if (ghlSyncSucceeded) {
+      console.log('[CPA Flow] ✓ Appointment booking complete - local DB + GHL synced');
+    } else {
+      console.log(`[CPA Flow] ⚠ Appointment booking complete - local DB only. GHL sync failed: ${ghlSyncError || 'GHL not configured'}`);
     }
 
     return true;
