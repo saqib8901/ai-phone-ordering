@@ -592,19 +592,37 @@ async function bookAppointment(session, callSid) {
             console.log(`[CPA Flow]   preferredTime: ${data.preferred_time}`);
             console.log(`[CPA Flow]   serviceType: ${callReason}`);
 
-            // Get transcript - prefer session.messages, fallback to callLogger
-            let transcript = session.messages || [];
-            if (transcript.length === 0) {
-              // Try to get transcript from callLogger
-              const callData = callLogger.getActiveCall(callSid);
-              if (callData && callData.transcript && callData.transcript.length > 0) {
-                transcript = callData.transcript;
-                console.log(`[CPA Flow] Using callLogger transcript: ${transcript.length} messages`);
-              }
+            // Get transcript - prefer callLogger (more reliable), then session.messages
+            // callLogger captures ALL messages including the greeting
+            let transcript = [];
+
+            // Debug: Check both sources
+            const sessionMsgCount = session.messages ? session.messages.length : 0;
+            console.log(`[CPA Flow] session.messages count: ${sessionMsgCount}`);
+
+            const callData = callLogger.getActiveCall(callSid);
+            const callLoggerMsgCount = callData?.transcript?.length || 0;
+            console.log(`[CPA Flow] callLogger transcript count: ${callLoggerMsgCount}`);
+
+            // Use the source with more messages (callLogger usually has complete transcript)
+            if (callLoggerMsgCount >= sessionMsgCount && callLoggerMsgCount > 0) {
+              transcript = callData.transcript;
+              console.log(`[CPA Flow] Using callLogger transcript (${transcript.length} messages)`);
+            } else if (sessionMsgCount > 0) {
+              transcript = session.messages;
+              console.log(`[CPA Flow] Using session.messages (${transcript.length} messages)`);
             }
 
-            // Debug: Log what we're passing
-            console.log(`[CPA Flow] Transcript messages count: ${transcript.length}`);
+            // Debug: Log first 3 messages to see structure
+            if (transcript.length > 0) {
+              console.log(`[CPA Flow] Transcript preview:`);
+              transcript.slice(0, 3).forEach((msg, i) => {
+                const preview = msg.content ? msg.content.substring(0, 60) : '(no content)';
+                console.log(`[CPA Flow]   [${i}] ${msg.role}: "${preview}..."`);
+              });
+            }
+
+            // Debug: Log intake answers
             console.log(`[CPA Flow] Intake answers:`, JSON.stringify(intakeAnswers));
 
             // Try to sync appointment with retry logic for slot conflicts
