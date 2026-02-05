@@ -647,9 +647,15 @@ async function bookAppointment(session, callSid) {
                   console.log(`[CPA Flow] Failed slots so far: ${Array.from(failedSlots).join(', ')}`);
 
                   if (retryCount <= maxRetries) {
+                    // Wait 2 seconds before retry to let GHL update its availability cache
+                    console.log('[CPA Flow] Waiting 2s before retry...');
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+
                     // Re-fetch availability to get fresh slots
                     flow.availabilityChecked = false;
                     await checkCalendarAvailability(session);
+
+                    console.log(`[CPA Flow] After re-fetch: ${flow.availableSlots?.length || 0} slots available`);
 
                     // Find a slot that hasn't failed yet
                     let foundNewSlot = false;
