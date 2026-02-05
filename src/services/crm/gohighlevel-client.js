@@ -417,18 +417,36 @@ class GoHighLevelClient extends BaseCRMClient {
         console.log(`[GHL] Added intake answers to notes:`, JSON.stringify(intakeAnswers));
       }
 
-      // Debug: Log transcript info
+      // Debug: Log transcript info with details
       console.log(`[GHL] Transcript received: ${transcript ? transcript.length : 0} messages`);
+      if (transcript && transcript.length > 0) {
+        // Log first 3 messages for debugging
+        transcript.slice(0, 3).forEach((msg, i) => {
+          const contentPreview = msg.content ? msg.content.substring(0, 80) : '(no content)';
+          console.log(`[GHL] Message ${i}: role=${msg.role}, content="${contentPreview}..."`);
+        });
+      }
 
       // Add transcript if available
       if (transcript && transcript.length > 0) {
         notesContent += '\n─── Call Transcript ───\n\n';
         // Format transcript - each message on its own line
-        const formattedTranscript = transcript.map(msg => {
-          const role = msg.role === 'assistant' ? 'AI' : 'Caller';
-          return `${role}: ${msg.content}`;
-        }).join('\n\n');
+        // Filter out messages with no content and sanitize for GHL
+        const formattedTranscript = transcript
+          .filter(msg => msg && msg.content && typeof msg.content === 'string' && msg.content.trim().length > 0)
+          .map(msg => {
+            const role = msg.role === 'assistant' ? 'AI' : 'Caller';
+            // Sanitize content: remove control characters and normalize whitespace
+            const cleanContent = msg.content
+              .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '') // Remove control chars
+              .replace(/\r\n/g, '\n')  // Normalize line endings
+              .replace(/\r/g, '\n')
+              .trim();
+            return `${role}: ${cleanContent}`;
+          })
+          .join('\n\n');
 
+        console.log(`[GHL] Formatted transcript: ${transcript.length} raw messages -> ${formattedTranscript.split('\n\n').length} formatted`);
         console.log(`[GHL] Formatted transcript length: ${formattedTranscript.length} chars`);
 
         // GHL notes have a character limit, truncate if needed (keep under 4000 chars)
