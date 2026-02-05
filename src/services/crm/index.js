@@ -105,7 +105,14 @@ class CRMService {
 
     try {
       // 1. Sync contact/patient (if enabled and we have phone number)
-      if (crmConfig.syncContacts && customerPhone) {
+      // Check if contact was already created during booking (prevents duplicates)
+      const existingContactId = appointmentData?.ghlContactId;
+
+      if (existingContactId) {
+        // Reuse the contact created during booking - don't create a new one
+        console.log(`[CRM] Using existing GHL contact from booking: ${existingContactId}`);
+        results.contact = { contactId: existingContactId };
+      } else if (crmConfig.syncContacts && customerPhone) {
         const contactData = {
           name: customerName || extractedOrder?.name || appointmentData?.patientName,
           phone: customerPhone,

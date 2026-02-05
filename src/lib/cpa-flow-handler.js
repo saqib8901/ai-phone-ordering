@@ -584,6 +584,15 @@ async function bookAppointment(session, callSid) {
 
           console.log(`[CPA Flow] GHL contact synced: ${contactResult.contactId}`);
 
+          // Store contactId in appointmentFlow so call-end sync can reuse it
+          // This prevents creating duplicate contacts
+          if (session.appointmentFlow && contactResult.contactId) {
+            session.appointmentFlow.ghlContactId = contactResult.contactId;
+            session.appointmentFlow.patientName = fullName;
+            session.appointmentFlow.patientPhone = data.phone;
+            console.log(`[CPA Flow] Stored GHL contactId for call-end sync: ${contactResult.contactId}`);
+          }
+
           // Only sync appointment if calendarId is configured
           if (calendarId) {
             // Log exactly what we're sending to GHL
