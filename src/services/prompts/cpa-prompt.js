@@ -185,6 +185,10 @@ function getCPAFastResponse(speech, session) {
   const collectedData = flow.collectedData || {};
   const step = flow.step || 'initial';
 
+  // Debug logging - trace intake question flow
+  console.log(`[CPA Fast] Step: ${step}, preferred_time: ${collectedData.preferred_time ? 'SET' : 'NOT SET'}, is_new_client: ${collectedData.is_new_client}, tax_type: ${collectedData.tax_type}, referral: ${collectedData.referral_source}, first_name: ${collectedData.first_name}`);
+  console.log(`[CPA Fast] Speech: "${speech.substring(0, 50)}..."`);
+
   // Words that are NOT names (used throughout)
   const notNames = ['yes', 'no', 'hi', 'hello', 'hey', 'sure', 'okay', 'yeah', 'the', 'and', 'for', 'can', 'you', 'my', 'is', 'it', 'this', 'that', 'what', 'how', 'when', 'where', 'who', 'why', 'appointment', 'schedule', 'book', 'tax', 'taxes', 'help', 'need', 'want', 'would', 'like', 'please', 'thanks', 'thank', 'ok', 'great', 'perfect', 'good', 'fine', 'morning', 'afternoon', 'evening', 'today', 'tomorrow', 'calling', 'call'];
 
@@ -314,11 +318,39 @@ function getCPAFastResponse(speech, session) {
   }
 
   // ============================================================
+  // SLOT CONFIRMATION (when user gave name early, step is already collect_info)
+  // This handles "yes" to slot offer when name was given in initial greeting
+  // ============================================================
+
+  if (step === 'collect_info' && !collectedData.preferred_time && flow.earliestSlot) {
+    // User said yes to the offered slot
+    if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower)) {
+      const slot = flow.earliestSlot;
+      console.log(`[CPA Fast] Slot confirmed (name given early): ${slot.date} ${slot.time}`);
+      return {
+        reply: "Great! Just a few quick questions. Is this your first time filing with us?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          preferred_date: slot.date || null,
+          preferred_time: buildSlotISODateTime(slot)
+        }
+      };
+    }
+  }
+
+  // ============================================================
   // INTAKE QUESTIONS (asked after time confirmed, before contact info)
   // ============================================================
 
+  // Debug: Check if we should be asking intake questions
+  const shouldAskQ1 = step === 'collect_info' && collectedData.preferred_time && collectedData.is_new_client === undefined;
+  const shouldAskQ2 = step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type;
+  const shouldAskQ3 = step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source;
+  console.log(`[CPA Fast] Intake Q check - Q1: ${shouldAskQ1}, Q2: ${shouldAskQ2}, Q3: ${shouldAskQ3}`);
+
   // Question 1: Is this your first time filing with us?
-  if (step === 'collect_info' && collectedData.preferred_time && collectedData.is_new_client === undefined) {
+  if (shouldAskQ1) {
     // Yes responses
     if (/^(yes|yeah|yep|first time|new|never)\b/i.test(lower)) {
       return {
@@ -342,7 +374,7 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Question 2: Do you have business, personal taxes, or both?
-  if (step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type) {
+  if (shouldAskQ2) {
     // Helper to store exact response (summarized if too long)
     const storeExactResponse = (response, maxLen = 50) => {
       if (response.length <= maxLen) {
@@ -394,7 +426,7 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Question 3: How did you hear about us?
-  if (step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source) {
+  if (shouldAskQ3) {
     // Common referral sources
     const referralPatterns = [
       { pattern: /\b(google|search|online|internet|website)\b/i, source: 'Google/Online' },
