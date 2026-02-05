@@ -446,6 +446,8 @@ class GoHighLevelClient extends BaseCRMClient {
       console.log(`[GHL] Notes preview (first 500 chars):\n${notesContent.substring(0, 500)}`);
 
       // GoHighLevel API v2: Create appointment
+      // Note: GHL may use 'notes' or 'description' for appointment details
+      // We include both to maximize compatibility
       const appointmentPayload = {
         calendarId: calendarId,  // Use validated calendarId from top of function
         locationId: this.locationId,
@@ -455,7 +457,8 @@ class GoHighLevelClient extends BaseCRMClient {
         title: serviceType,
         appointmentStatus: 'confirmed',
         address: '', // Optional
-        notes: notesContent
+        notes: notesContent,
+        description: notesContent // Some GHL versions use 'description' instead
       };
 
       console.log(`[GHL] Appointment payload:`, JSON.stringify({ startTime, endTime: endTimeStr, calendarId }));
@@ -476,6 +479,30 @@ class GoHighLevelClient extends BaseCRMClient {
       }
 
       this.logSync('Appointment', true, { appointmentId, serviceType, startTime });
+
+      // IMPORTANT: GHL appointment creation doesn't reliably save notes field
+      // Add notes as a contact note instead (this API is known to work)
+      if (notesContent && contact.contactId) {
+        try {
+          console.log(`[GHL] Adding appointment details as contact note (notes field unreliable in appointments)`);
+
+          // Prepend appointment reference to notes
+          const contactNoteContent = `📅 Appointment Booked: ${serviceType}\n` +
+            `📆 Time: ${startTime}\n` +
+            `🆔 Appointment ID: ${appointmentId}\n\n` +
+            notesContent;
+
+          await this.axios.post(`/contacts/${contact.contactId}/notes`, {
+            body: contactNoteContent,
+            userId: this.locationId
+          });
+
+          console.log(`[GHL] Successfully added appointment notes to contact`);
+        } catch (noteError) {
+          // Don't fail the whole operation if note creation fails
+          console.error(`[GHL] Failed to add contact note (non-critical):`, this.formatError(noteError));
+        }
+      }
 
       return { appointmentId };
     } catch (error) {
