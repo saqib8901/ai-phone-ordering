@@ -570,31 +570,82 @@ async function bookAppointment(session, callSid) {
             console.log(`[CPA Flow] Transcript messages count: ${session.messages?.length || 0}`);
             console.log(`[CPA Flow] Intake answers:`, JSON.stringify(intakeAnswers));
 
-            await ghlClient.syncAppointment({
-              contact: {
-                id: contactResult.contactId,
-                firstName: data.first_name,
-                lastName: lastName,
-                phone: data.phone,
-                email: email
-              },
-              appointmentData: {
-                calendarId: calendarId,
-                serviceType: callReason,
-                preferredDate: data.preferred_date,
-                preferredTime: data.preferred_time,
-                isEmergency: false,
-                isNewPatient: !data.is_returning_client,
-                intakeAnswers: intakeAnswers  // Pass intake answers for notes
-              },
-              callSid,
-              transcript: session.messages || []
-            });
-            console.log('[CPA Flow] GHL appointment synced successfully');
-            ghlSyncSucceeded = true;
-            // Mark as synced to prevent duplicate sync at call end
-            if (session.appointmentFlow) {
-              session.appointmentFlow.ghlAppointmentSynced = true;
+            // Try to sync appointment with retry logic for slot conflicts
+            let appointmentSynced = false;
+            let retryCount = 0;
+            const maxRetries = 2;
+
+            while (!appointmentSynced && retryCount <= maxRetries) {
+              try {
+                await ghlClient.syncAppointment({
+                  contact: {
+                    id: contactResult.contactId,
+                    firstName: data.first_name,
+                    lastName: lastName,
+                    phone: data.phone,
+                    email: email
+                  },
+                  appointmentData: {
+                    calendarId: calendarId,
+                    serviceType: callReason,
+                    preferredDate: data.preferred_date,
+                    preferredTime: data.preferred_time,
+                    isEmergency: false,
+                    isNewPatient: !data.is_returning_client,
+                    intakeAnswers: intakeAnswers
+                  },
+                  callSid,
+                  transcript: session.messages || []
+                });
+                console.log('[CPA Flow] GHL appointment synced successfully');
+                appointmentSynced = true;
+                ghlSyncSucceeded = true;
+                // Mark as synced to prevent duplicate sync at call end
+                if (session.appointmentFlow) {
+                  session.appointmentFlow.ghlAppointmentSynced = true;
+                }
+              } catch (appointmentError) {
+                const errorMsg = appointmentError.message || '';
+
+                // Check if it's a slot availability error
+                if (errorMsg.includes('no longer available') || errorMsg.includes('slot') && errorMsg.includes('unavailable')) {
+                  retryCount++;
+                  console.log(`[CPA Flow] Slot no longer available (attempt ${retryCount}/${maxRetries + 1}), fetching fresh availability...`);
+
+                  if (retryCount <= maxRetries) {
+                    // Re-fetch availability to get fresh slots
+                    flow.availabilityChecked = false;
+                    await checkCalendarAvailability(session);
+
+                    // Update preferred_time with new earliest slot
+                    if (flow.earliestSlot) {
+                      const slot = flow.earliestSlot;
+                      if (slot.startTime) {
+                        data.preferred_time = slot.startTime;
+                        data.preferred_date = slot.date || slot.startTime.split('T')[0];
+                      } else if (slot.date && slot.time) {
+                        const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+                        const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+                        data.preferred_time = `${slot.date}T${cleanTime}:00`;
+                        data.preferred_date = slot.date;
+                      }
+                      console.log(`[CPA Flow] Retrying with new slot: ${data.preferred_time}`);
+                    } else {
+                      console.log('[CPA Flow] No new slots available after refresh');
+                      ghlSyncError = 'No available slots found';
+                      break;
+                    }
+                  } else {
+                    console.log('[CPA Flow] Max retries reached for slot conflicts');
+                    ghlSyncError = 'Slot conflicts - max retries reached';
+                  }
+                } else {
+                  // Not a slot conflict error, don't retry
+                  console.error('[CPA Flow] GHL appointment sync error:', errorMsg);
+                  ghlSyncError = errorMsg;
+                  break;
+                }
+              }
             }
           } else {
             console.log('[CPA Flow] Skipping GHL appointment sync - no calendarId configured');
