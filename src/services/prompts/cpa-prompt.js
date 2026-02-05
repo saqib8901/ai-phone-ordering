@@ -38,12 +38,19 @@ function getCPAPrompt(session, conversationContext = {}) {
     // Group slots by date
     const slotsByDay = {};
     availableSlots.forEach(slot => {
-      // Build datetime - prefer date+time (if time is just HH:MM), fall back to startTime
+      // IMPORTANT: Use startTime first - it has the timezone offset (e.g., "2026-02-18T11:00:00-05:00")
+      // Using date+time without offset interprets as UTC, causing wrong times!
       let slotDate;
-      if (slot.date && slot.time && !slot.time.includes('T')) {
-        slotDate = new Date(`${slot.date}T${slot.time}`);
-      } else if (slot.startTime && slot.startTime.includes('T')) {
+      if (slot.startTime && slot.startTime.includes('T')) {
+        // startTime has full ISO format with timezone - use it directly
         slotDate = new Date(slot.startTime);
+      } else if (slot.date && slot.time && !slot.time.includes('T')) {
+        // Fallback: Build from date+time, but add Eastern timezone offset
+        const slotDateObj = new Date(`${slot.date}T12:00:00`);
+        const month = slotDateObj.getMonth();
+        const isDST = month >= 2 && month <= 10; // March-November
+        const tzOffset = isDST ? '-04:00' : '-05:00';
+        slotDate = new Date(`${slot.date}T${slot.time}:00${tzOffset}`);
       } else {
         slotDate = new Date(slot.startTime || slot.time);
       }
@@ -71,12 +78,18 @@ function getCPAPrompt(session, conversationContext = {}) {
   } else if (flow.earliestSlot) {
     // Fallback to earliest slot if availableSlots not populated
     const slot = flow.earliestSlot;
-    // Build datetime - prefer date+time (if time is just HH:MM), fall back to startTime
+    // IMPORTANT: Use startTime first - it has the timezone offset
     let date;
-    if (slot.date && slot.time && !slot.time.includes('T')) {
-      date = new Date(`${slot.date}T${slot.time}`);
-    } else if (slot.startTime && slot.startTime.includes('T')) {
+    if (slot.startTime && slot.startTime.includes('T')) {
+      // startTime has full ISO format with timezone - use it directly
       date = new Date(slot.startTime);
+    } else if (slot.date && slot.time && !slot.time.includes('T')) {
+      // Fallback: Build from date+time, but add Eastern timezone offset
+      const slotDateObj = new Date(`${slot.date}T12:00:00`);
+      const month = slotDateObj.getMonth();
+      const isDST = month >= 2 && month <= 10; // March-November
+      const tzOffset = isDST ? '-04:00' : '-05:00';
+      date = new Date(`${slot.date}T${slot.time}:00${tzOffset}`);
     } else {
       date = new Date(slot.startTime || slot.time);
     }
