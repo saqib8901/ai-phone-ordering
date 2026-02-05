@@ -96,6 +96,16 @@ try {
   // Don't exit - recordings are optional feature
 }
 
+// Run GHL sync enable migration for tenant 8
+try {
+  const ghlSyncMigration = require('./src/lib/migrations/009_enable_ghl_sync_tenant8');
+  ghlSyncMigration.run();
+  console.log('[Server] GHL sync enable migration completed successfully');
+} catch (err) {
+  console.error('[Server] GHL sync enable migration error:', err);
+  // Don't exit - config update only
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
