@@ -29,24 +29,35 @@ function normalizeEmail(rawEmail) {
   let normalized = rawEmail.toLowerCase().trim();
 
   // Step 1: Protect "at" and "dot" words with placeholders
+  // Handle both with and without dashes: "at", "-at-", "-at", "at-"
   normalized = normalized
+    .replace(/-at-/gi, '___AT___')
     .replace(/\bat\b/gi, '___AT___')
+    .replace(/-dot-/gi, '___DOT___')
     .replace(/\bdot\b/gi, '___DOT___');
 
-  // Step 2: Remove spaces between single letters (spelled-out email)
-  // "J O H N" -> "JOHN"
+  // Step 2: Remove dashes between single letters (spelled-out email with dashes)
+  // "b-m-w-s-o-o-n" -> "bmwsoon"
   let prev = '';
+  while (prev !== normalized) {
+    prev = normalized;
+    normalized = normalized.replace(/([a-z0-9])-([a-z0-9])/gi, '$1$2');
+  }
+
+  // Step 3: Remove spaces between single letters (spelled-out email with spaces)
+  // "J O H N" -> "JOHN"
+  prev = '';
   while (prev !== normalized) {
     prev = normalized;
     normalized = normalized.replace(/\b([a-z])\s+([a-z])\b/gi, '$1$2');
   }
 
-  // Step 3: Restore placeholders as @ and .
+  // Step 4: Restore placeholders as @ and .
   normalized = normalized
     .replace(/___AT___/g, '@')
     .replace(/___DOT___/g, '.');
 
-  // Step 4: Convert number words to digits
+  // Step 5: Convert number words to digits
   normalized = normalized
     .replace(/\bone\b/gi, '1')
     .replace(/\btwo\b/gi, '2')
@@ -59,7 +70,7 @@ function normalizeEmail(rawEmail) {
     .replace(/\bnine\b/gi, '9')
     .replace(/\bzero\b/gi, '0');
 
-  // Step 5: Remove remaining spaces
+  // Step 6: Remove remaining spaces
   normalized = normalized.replace(/\s+/g, '');
 
   // Validate it looks like an email
@@ -334,12 +345,15 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
   const isConfirmed = data.confirmed === true;
   const hasTimeSlot = data.preferred_time || flow.earliestSlot;
 
-  // Update step - need name, phone, email before booking
+  // Update step - need name and phone before booking
+  // Email is optional - we'll use a placeholder if not provided (bookAppointment handles this)
   // Time slot is optional - we'll use a default if not available
-  if (isConfirmed && hasName && hasPhone && hasEmail) {
-    // Allow booking even without time slot - bookAppointment will use default
+  if (isConfirmed && hasName && hasPhone) {
     if (!hasTimeSlot) {
       console.log('[CPA Flow] No time slot available, will use default time for booking');
+    }
+    if (!hasEmail) {
+      console.log('[CPA Flow] No valid email, will use placeholder for booking');
     }
     flow.step = 'book';
   } else if (hasPhone || hasEmail || (data.first_name && !data.last_name)) {
