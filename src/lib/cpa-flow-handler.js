@@ -322,13 +322,14 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
   const isConfirmed = data.confirmed === true;
   const hasTimeSlot = data.preferred_time || flow.earliestSlot;
 
-  // Update step - need name, phone, email, AND time slot before booking
-  if (isConfirmed && hasName && hasPhone && hasEmail && hasTimeSlot) {
+  // Update step - need name, phone, email before booking
+  // Time slot is optional - we'll use a default if not available
+  if (isConfirmed && hasName && hasPhone && hasEmail) {
+    // Allow booking even without time slot - bookAppointment will use default
+    if (!hasTimeSlot) {
+      console.log('[CPA Flow] No time slot available, will use default time for booking');
+    }
     flow.step = 'book';
-  } else if (isConfirmed && hasName && hasPhone && hasEmail && !hasTimeSlot) {
-    // User confirmed but no slot - shouldn't book yet
-    console.log('[CPA Flow] Confirmed but no time slot - need to collect slot first');
-    flow.step = 'collect_info';
   } else if (hasPhone || hasEmail || (data.first_name && !data.last_name)) {
     flow.step = 'collect_info';
   } else if (data.preferred_date || data.preferred_time || data.first_name) {
@@ -367,21 +368,46 @@ async function bookAppointment(session, callSid) {
     return false;
   }
 
-  // If preferred_time is not set, use earliestSlot as fallback
-  if (!data.preferred_time && flow.earliestSlot) {
-    console.log('[CPA Flow] preferred_time not set, using earliestSlot');
-    const slot = flow.earliestSlot;
-    if (slot.startTime) {
-      data.preferred_time = slot.startTime;
-      data.preferred_date = slot.date || slot.startTime.split('T')[0];
-    } else if (slot.date && slot.time) {
-      // Build ISO datetime from date + time
-      const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
-      const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
-      data.preferred_time = `${slot.date}T${cleanTime}:00`;
-      data.preferred_date = slot.date;
+  // If preferred_time is not set, try earliestSlot, then use default
+  if (!data.preferred_time) {
+    if (flow.earliestSlot) {
+      console.log('[CPA Flow] preferred_time not set, using earliestSlot');
+      const slot = flow.earliestSlot;
+      if (slot.startTime) {
+        data.preferred_time = slot.startTime;
+        data.preferred_date = slot.date || slot.startTime.split('T')[0];
+      } else if (slot.date && slot.time) {
+        // Build ISO datetime from date + time
+        const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
+        const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
+        data.preferred_time = `${slot.date}T${cleanTime}:00`;
+        data.preferred_date = slot.date;
+      }
+      console.log(`[CPA Flow] Set preferred_time from earliestSlot: ${data.preferred_time}`);
+    } else {
+      // No slot available - use next business day at 10 AM as default
+      console.log('[CPA Flow] No earliestSlot available, using default time (next business day 10 AM)');
+      const now = new Date();
+      let nextBusinessDay = new Date(now);
+
+      // Find next business day (Mon-Fri)
+      do {
+        nextBusinessDay.setDate(nextBusinessDay.getDate() + 1);
+      } while (nextBusinessDay.getDay() === 0 || nextBusinessDay.getDay() === 6); // Skip weekends
+
+      const year = nextBusinessDay.getFullYear();
+      const month = String(nextBusinessDay.getMonth() + 1).padStart(2, '0');
+      const day = String(nextBusinessDay.getDate()).padStart(2, '0');
+
+      // Determine timezone offset (EST/EDT)
+      const monthNum = nextBusinessDay.getMonth();
+      const isDST = monthNum >= 2 && monthNum <= 10; // March-November
+      const tzOffset = isDST ? '-04:00' : '-05:00';
+
+      data.preferred_date = `${year}-${month}-${day}`;
+      data.preferred_time = `${year}-${month}-${day}T10:00:00${tzOffset}`;
+      console.log(`[CPA Flow] Set default preferred_time: ${data.preferred_time}`);
     }
-    console.log(`[CPA Flow] Set preferred_time from earliestSlot: ${data.preferred_time}`);
   }
 
   try {
