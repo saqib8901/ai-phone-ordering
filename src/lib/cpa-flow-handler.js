@@ -800,7 +800,8 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
   if (!session.cpaMessageFlow) {
     session.cpaMessageFlow = {
       step: 'collect_info',
-      collectedData: {}
+      collectedData: {},
+      ghlContactId: null
     };
   }
 
@@ -831,6 +832,7 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
     try {
       console.log(`[CPA Flow] Sending message from ${data.first_name}`);
 
+      // Send webhook notification
       await webhookSender.sendMessageLeft(
         session.tenantId,
         {
@@ -844,6 +846,115 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
         callSid,
         `Message from ${data.first_name}: ${data.reason || 'Callback'}`
       );
+
+      // Create GHL contact with message/transcript (no appointment)
+      if (session.tenantSettings?.crm_sync_enabled && session.tenantSettings?.crm_provider === 'gohighlevel') {
+        try {
+          const crmService = require('../services/crm');
+          const ghlClient = crmService.getClient(session.tenantId);
+
+          if (ghlClient) {
+            console.log('[CPA Flow] Creating GHL contact for message...');
+
+            const lastName = data.last_name || '';
+            const fullName = `${data.first_name} ${lastName}`.trim();
+
+            // Validate email
+            let email = data.email;
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              email = null;
+            }
+
+            // Create contact
+            const contactResult = await ghlClient.syncContact({
+              firstName: data.first_name,
+              lastName: lastName,
+              phone: data.phone,
+              email: email,
+              metadata: {
+                source: 'phone_call',
+                agentTemplate: 'cpa',
+                callSid: callSid,
+                messageLeft: true
+              }
+            });
+
+            console.log(`[CPA Flow] GHL contact created for message: ${contactResult.contactId}`);
+            flow.ghlContactId = contactResult.contactId;
+
+            // Store for call-end sync to add transcript
+            if (session.appointmentFlow) {
+              session.appointmentFlow.ghlContactId = contactResult.contactId;
+              session.appointmentFlow.patientName = fullName;
+              session.appointmentFlow.patientPhone = data.phone;
+            }
+
+            // Build note content with intake answers
+            let noteContent = '📞 Message Left (No Appointment)\n\n';
+            noteContent += `Name: ${fullName}\n`;
+            noteContent += `Phone: ${data.phone}\n`;
+            if (email) noteContent += `Email: ${email}\n`;
+            noteContent += `Reason: ${data.reason || 'Callback requested'}\n`;
+            noteContent += `Call SID: ${callSid}\n`;
+
+            // Add intake questions if collected
+            if (data.is_new_client !== undefined || data.tax_type || data.referral_source) {
+              noteContent += '\n─── Intake Questions ───\n\n';
+              if (data.is_new_client !== undefined) {
+                noteContent += `New Client: ${data.is_new_client ? 'Yes' : 'No'}\n`;
+              }
+              if (data.tax_type) {
+                noteContent += `Tax Type: ${data.tax_type}\n`;
+              }
+              if (data.referral_source) {
+                noteContent += `How They Heard About Us: ${data.referral_source}\n`;
+              }
+            }
+
+            // Get transcript
+            let transcript = [];
+            const callData = callLogger.getActiveCall(callSid);
+            if (callData?.transcript?.length > 0) {
+              transcript = callData.transcript;
+            } else if (session.messages?.length > 0) {
+              transcript = session.messages;
+            }
+
+            // Add transcript to note
+            if (transcript.length > 0) {
+              noteContent += '\n─── Call Transcript ───\n\n';
+              const formattedTranscript = transcript
+                .filter(msg => msg && msg.content && typeof msg.content === 'string' && msg.content.trim().length > 0)
+                .map(msg => {
+                  const role = msg.role === 'assistant' ? 'AI' : 'Caller';
+                  return `${role}: ${msg.content.trim()}`;
+                })
+                .join('\n\n');
+
+              // Truncate if too long
+              if (formattedTranscript.length > 3500) {
+                noteContent += formattedTranscript.substring(0, 3500) + '\n\n[...transcript truncated...]';
+              } else {
+                noteContent += formattedTranscript;
+              }
+            }
+
+            // Add note to contact
+            try {
+              await ghlClient.axios.post(`/contacts/${contactResult.contactId}/notes`, {
+                body: noteContent,
+                userId: ghlClient.locationId
+              });
+              console.log('[CPA Flow] Added message note to GHL contact');
+            } catch (noteErr) {
+              console.error('[CPA Flow] Failed to add note:', noteErr.message);
+            }
+          }
+        } catch (ghlErr) {
+          console.error('[CPA Flow] GHL message sync failed:', ghlErr.message);
+          // Don't fail the whole flow if GHL fails
+        }
+      }
 
       flow.sent = true;
       return true;
