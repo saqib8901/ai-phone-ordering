@@ -18,32 +18,40 @@ class WebSocketService {
   initialize(server) {
     const LOVABLE_FRONTEND_URL = process.env.LOVABLE_FRONTEND_URL || 'https://your-app.lovable.dev';
 
-    this.wss = new WebSocket.Server({
-      server,
-      path: '/ws',
-      verifyClient: (info) => {
-        const origin = info.origin;
+    // Create WebSocket server WITHOUT attaching to HTTP server
+    // We'll handle upgrades manually to avoid conflicts with other WS servers
+    this.wss = new WebSocket.Server({ noServer: true });
 
-        // Allowed origins for WebSocket connections
-        const allowedOrigins = [
-          LOVABLE_FRONTEND_URL,
-          'http://localhost:5173',
-          'http://localhost:3000',
-          'http://127.0.0.1:5173',
-          'http://127.0.0.1:3000'
-        ];
+    // Allowed origins for WebSocket connections
+    const allowedOrigins = [
+      LOVABLE_FRONTEND_URL,
+      'http://localhost:5173',
+      'http://localhost:3000',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:3000'
+    ];
+
+    // Manually handle upgrade requests for /ws path
+    server.on('upgrade', (request, socket, head) => {
+      const pathname = request.url;
+
+      if (pathname === '/ws') {
+        const origin = request.headers.origin;
 
         // Check if origin is allowed
         const isAllowed = allowedOrigins.some(allowed => origin === allowed || origin?.includes(allowed));
+        const isLovable = origin?.includes('lovableproject.com') || origin?.includes('lovable.dev') || origin?.includes('lovable.app');
 
-        // Also allow any lovableproject.com or lovable.dev subdomain
-        if (isAllowed || origin?.includes('lovableproject.com') || origin?.includes('lovable.dev')) {
-          return true;
+        if (isAllowed || isLovable) {
+          this.wss.handleUpgrade(request, socket, head, (ws) => {
+            this.wss.emit('connection', ws, request);
+          });
+        } else {
+          console.warn(`[WebSocket] Blocked origin: ${origin}`);
+          socket.destroy();
         }
-
-        console.warn(`[WebSocket] Blocked origin: ${origin}`);
-        return false;
       }
+      // Let other paths pass through to other WebSocket servers (like /media-stream)
     });
 
     this.wss.on('connection', (ws, req) => {

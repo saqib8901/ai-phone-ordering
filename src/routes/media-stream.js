@@ -11,22 +11,29 @@ const activeStreams = new Map();
  * @param {Object} server - HTTP server instance
  */
 function initMediaStreamServer(server) {
-  const wss = new WebSocket.Server({
-    server,
-    path: '/media-stream'
-  });
+  // Create WebSocket server WITHOUT attaching to HTTP server
+  // We'll handle upgrades manually to avoid conflicts with other WS servers
+  const wss = new WebSocket.Server({ noServer: true });
 
   console.log('[MediaStream] WebSocket server initialized on /media-stream');
-
-  // Log upgrade attempts (before handshake completes)
-  server.on('upgrade', (request, socket, head) => {
-    const url = request.url;
-    console.log(`[MediaStream] Upgrade request received for path: ${url}, headers: ${JSON.stringify(request.headers)}`);
-  });
 
   // Log WebSocket server errors
   wss.on('error', (error) => {
     console.error('[MediaStream] WebSocket server error:', error);
+  });
+
+  // Manually handle upgrade requests for /media-stream path
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = request.url;
+    console.log(`[MediaStream] Upgrade request for path: ${pathname}`);
+
+    if (pathname === '/media-stream') {
+      console.log('[MediaStream] Handling WebSocket upgrade for /media-stream');
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+    // Let other paths pass through to other WebSocket servers (like /ws for dashboard)
   });
 
   wss.on('connection', (ws, req) => {
