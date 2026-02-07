@@ -634,8 +634,12 @@ function getCPAFastResponse(speech, session) {
       const fullEmail = `${username}@${previousDomain}`;
       const confirmation = formatEmailForConfirmation(fullEmail);
 
+      // Get domain part for spoken confirmation
+      const domainPart = fullEmail.split('@')[1];
+      const domainSpoken = domainPart.replace('.', ' dot ');
+
       return {
-        reply: `Got it. So the email is ${confirmation.fullEmail} - that's ${confirmation.spelling}. Is that correct?`,
+        reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: fullEmail, email_pending_confirmation: true, email_username_only: false }
@@ -660,8 +664,11 @@ function getCPAFastResponse(speech, session) {
       const fullEmail = `${collectedData.email_username}@${domain}`;
       const confirmation = formatEmailForConfirmation(fullEmail);
 
+      // Get domain part for spoken confirmation
+      const domainSpoken = domain.replace('.', ' dot ');
+
       return {
-        reply: `Got it. So the email is ${confirmation.fullEmail} - that's ${confirmation.spelling}. Is that correct?`,
+        reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: fullEmail, email_pending_confirmation: true, email_domain_only: false, email_username: null }
@@ -847,11 +854,14 @@ function getCPAFastResponse(speech, session) {
       const email = emailMatch[1].toLowerCase();
       const confirmation = formatEmailForConfirmation(email);
 
-      // Spell out each letter of the username
-      // e.g., "john@gmail.com" -> "So that's john at gmail dot com - that's J-O-H-N. Is that correct?"
-      // e.g., "john42@gmail.com" -> "So that's john42 at gmail dot com - that's J-O-H-N, four two. Is that correct?"
+      // Spell out each letter of the username only (no double confirmation)
+      // e.g., "john@gmail.com" -> "I have J. O. H. N., at gmail dot com. Is that correct?"
+      // e.g., "john42@gmail.com" -> "I have J. O. H. N. four two, at gmail dot com. Is that correct?"
+      const emailDomain = email.split('@')[1];
+      const domainSpoken = emailDomain.replace('.', ' dot ');
+
       return {
-        reply: `So that's ${confirmation.fullEmail} - that's ${confirmation.spelling}. Is that correct?`,
+        reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: email, email_pending_confirmation: true }
