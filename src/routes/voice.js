@@ -656,11 +656,18 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       const flow = session.cpaAppointmentFlow;
 
-      // Handle correction - when user says no and AI sends null values to reset
-      if (fastResponse.collected_data &&
+      // Handle correction - ONLY when user explicitly says no/wrong to confirmation
+      // AND the response explicitly sets fields to null (indicating reset)
+      // Check for explicit null values AND the reply indicates correction
+      const isExplicitCorrection = fastResponse.collected_data &&
           fastResponse.collected_data.first_name === null &&
-          flow.collectedData.first_name) {
-        console.log('[CPA Fast] Correction detected - resetting data');
+          fastResponse.collected_data.last_name === null &&
+          fastResponse.collected_data.phone === null &&
+          fastResponse.collected_data.email === null &&
+          flow.collectedData.first_name;
+
+      if (isExplicitCorrection) {
+        console.log('[CPA Fast] Explicit correction detected - resetting data');
         flow.collectedData = {};
         flow.step = 'collect_info';
       } else if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {

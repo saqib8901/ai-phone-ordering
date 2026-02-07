@@ -325,11 +325,17 @@ async function handleAppointmentFlow(twiml, session, callSid, aiResponse) {
     await checkCalendarAvailability(session);
   }
 
-  // Handle correction - when user says no to confirmation, AI resets data
-  // In this case, collected_data will have first_name: null, etc.
-  const isCorrection = newData.first_name === null && flow.collectedData.first_name;
-  if (isCorrection) {
-    console.log('[CPA Flow] Correction detected - resetting collected data');
+  // Handle correction - ONLY when user explicitly says no/wrong to confirmation
+  // The AI must explicitly set ALL fields to null (indicating full reset request)
+  // Single null values just mean that field wasn't mentioned in this utterance
+  const isExplicitCorrection = newData.first_name === null &&
+      newData.last_name === null &&
+      newData.phone === null &&
+      newData.email === null &&
+      flow.collectedData.first_name;  // Only reset if we had data to reset
+
+  if (isExplicitCorrection) {
+    console.log('[CPA Flow] Explicit correction detected - resetting collected data');
     flow.collectedData = {};
     flow.step = 'collect_info';
     return false;
