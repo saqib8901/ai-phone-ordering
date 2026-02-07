@@ -52,6 +52,20 @@ function normalizeEmail(rawEmail) {
   // Normalize multiple spaces
   normalized = normalized.replace(/\s+/g, ' ').trim();
 
+  // Step 0.5: Fix common STT mishearings BEFORE protecting "at"
+  // "add" is commonly misheard as "at"
+  normalized = normalized
+    .replace(/\badd\s+gmail\b/gi, 'at gmail')
+    .replace(/\badd\s+yahoo\b/gi, 'at yahoo')
+    .replace(/\badd\s+outlook\b/gi, 'at outlook')
+    .replace(/\badd\s+hotmail\b/gi, 'at hotmail')
+    .replace(/\badd\s+icloud\b/gi, 'at icloud')
+    .replace(/\badd\b/gi, 'at');
+
+  // "sh" before "at" usually means "8" (eight)
+  normalized = normalized.replace(/\bs\s*h\s+at\b/gi, '8 at');
+  normalized = normalized.replace(/\bs\s+h\s+(gmail|yahoo|outlook|hotmail|icloud)\b/gi, '8 $1');
+
   // Step 1: Protect "at" and "dot" words with placeholders
   // Handle both with and without dashes: "at", "-at-", "-at", "at-"
   normalized = normalized

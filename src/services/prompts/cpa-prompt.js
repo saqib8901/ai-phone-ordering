@@ -154,13 +154,12 @@ CRITICAL RULES:
 - If you need their name, ASK FOR IT - don't assume or guess
 - Phone numbers must be 10 digits
 - EMAIL COLLECTION (CRITICAL - follow this EXACT process):
-  * Step 1: Ask "May I have your email address? Please spell it slowly, letter by letter."
-  * Step 2: After receiving email, say the FULL email once clearly (e.g., "So that's john42 at gmail dot com")
-  * Step 3: Then spell out JUST the username part SLOWLY, one letter at a time with brief pauses
-    Example: "Let me spell that back: J... O... H... N... 4... 2... at gmail dot com"
-  * Step 4: Ask "Is that correct?" and wait for confirmation
-  * NEVER rush through the spelling - pause between each letter
-  * If caller says no or wants to correct, ask them to spell it again slowly
+  * Step 1: Ask "What's your email address?" (let them SAY it naturally first)
+  * Step 2: After receiving email, confirm by reading it back naturally: "So that's john42 at gmail dot com"
+  * Step 3: Then spell out the username part for clarity: "That's J. O. H. N. 4. 2. at gmail dot com. Is that correct?"
+  * Step 4: Wait for confirmation
+  * If caller says no, ask "Would you like to spell it out letter by letter?"
+  * ONLY ask for letter-by-letter spelling if natural approach fails
 - When booking: First ask "What day and time works best for you?" - let them choose
 - If their requested time is available (in AVAILABLE APPOINTMENTS), confirm it
 - If their requested time is NOT available, suggest the closest available time from the list
@@ -674,10 +673,17 @@ function getCPAFastResponse(speech, session) {
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     let normalizedEmail = lower.trim();
 
-    // Step 1: Handle common speech patterns
+    // Step 1: Handle common speech patterns and STT mishearings
     normalizedEmail = normalizedEmail
       // "at sign" or "at symbol" -> @
       .replace(/\bat\s*(sign|symbol)\b/gi, '@')
+      // CRITICAL: "add" is commonly misheard as "at" - fix this
+      .replace(/\badd\s+gmail\b/gi, 'at gmail')
+      .replace(/\badd\s+yahoo\b/gi, 'at yahoo')
+      .replace(/\badd\s+outlook\b/gi, 'at outlook')
+      .replace(/\badd\s+hotmail\b/gi, 'at hotmail')
+      .replace(/\badd\s+icloud\b/gi, 'at icloud')
+      .replace(/\badd\b/gi, 'at')  // Generic fallback
       // "dot com" as one phrase
       .replace(/\bdot\s*com\b/gi, '.com')
       .replace(/\bdot\s*net\b/gi, '.net')
@@ -733,6 +739,13 @@ function getCPAFastResponse(speech, session) {
     for (const [word, digit] of Object.entries(numberWords)) {
       normalizedEmail = normalizedEmail.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);
     }
+
+    // Step 2.1: Fix common STT letter confusions
+    // "sh" before "at" or "@" usually means "8" (eight sounds like "sh" + "t")
+    normalizedEmail = normalizedEmail.replace(/\bs\s*h\s+at\b/gi, '8 at');
+    normalizedEmail = normalizedEmail.replace(/\bs\s*h\s*@/gi, '8@');
+    // "s h" at end of username portion (before domain) likely means "8"
+    normalizedEmail = normalizedEmail.replace(/\bs\s+h\s+(at|gmail|yahoo|outlook|hotmail|icloud)\b/gi, '8 $1');
 
     // Step 2.5: Handle phonetic alphabet ("A as in Apple" -> "a", "B as in Bob" -> "b")
     const phoneticPatterns = [
