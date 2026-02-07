@@ -809,6 +809,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       if (isAskingForEmail && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
         const baseUrl = process.env.BASE_URL || `https://${req.get('host')}`;
         const wsUrl = baseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
+        const streamUrl = `${wsUrl}/media-stream`;
+
+        console.log(`[Voice] Deepgram stream config: BASE_URL=${process.env.BASE_URL}, host=${req.get('host')}, streamUrl=${streamUrl}`);
 
         // Register callback to receive Deepgram transcription
         registerStreamCallback(callSid, (transcript) => {
@@ -820,7 +823,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         const startElement = twiml.start();
         startElement.stream({
           name: 'deepgram-email',
-          url: `${wsUrl}/media-stream`,
+          url: streamUrl,
           track: 'inbound'  // Only caller's audio (valid values: inbound, outbound, both)
         });
 
@@ -845,6 +848,12 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       callLogger.logMessage(callSid, 'assistant', fastResponse.reply);
 
       log({ path: 'cpa_fast_response', step: flow.step });
+
+      // Debug: Log TwiML when Deepgram stream is active
+      if (session.deepgramStreamActive) {
+        console.log(`[Voice] TwiML with Deepgram stream:\n${twiml.toString()}`);
+      }
+
       return res.type('text/xml').send(twiml.toString());
     }
   }
