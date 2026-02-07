@@ -576,7 +576,8 @@ function getCPAFastResponse(speech, session) {
     const fullEmail = `${username} at ${domainName} ${tldPart}`;
 
     // Spell out username: letters as uppercase individual letters, numbers as words
-    // e.g., "john42" -> "J-O-H-N, four two"
+    // Use ". " between letters so TTS reads them individually
+    // e.g., "john42" -> "J. O. H. N. four two"
     const parts = [];
     let currentLetters = '';
     let currentNumbers = '';
@@ -584,26 +585,26 @@ function getCPAFastResponse(speech, session) {
     for (const char of username.toLowerCase()) {
       if (/[0-9]/.test(char)) {
         if (currentLetters) {
-          // Spell letters as uppercase with dashes: "john" -> "J-O-H-N"
-          parts.push(currentLetters.toUpperCase().split('').join('-'));
+          // Spell letters with periods: "john" -> "J. O. H. N."
+          parts.push(currentLetters.toUpperCase().split('').join('. ') + '.');
           currentLetters = '';
         }
         currentNumbers += char;
       } else if (/[a-z]/.test(char)) {
         if (currentNumbers) {
           // Spell out numbers as words: "42" -> "four two"
-          parts.push(currentNumbers.split('').map(d => numberWords[d]).join(' '));
+          parts.push(currentNumbers.split('').map(d => numberWords[d]).join(', '));
           currentNumbers = '';
         }
         currentLetters += char;
       } else {
         // Special chars like . _ -
         if (currentLetters) {
-          parts.push(currentLetters.toUpperCase().split('').join('-'));
+          parts.push(currentLetters.toUpperCase().split('').join('. ') + '.');
           currentLetters = '';
         }
         if (currentNumbers) {
-          parts.push(currentNumbers.split('').map(d => numberWords[d]).join(' '));
+          parts.push(currentNumbers.split('').map(d => numberWords[d]).join(', '));
           currentNumbers = '';
         }
         // Add the special char name
@@ -613,10 +614,10 @@ function getCPAFastResponse(speech, session) {
       }
     }
     // Flush remaining
-    if (currentLetters) parts.push(currentLetters.toUpperCase().split('').join('-'));
-    if (currentNumbers) parts.push(currentNumbers.split('').map(d => numberWords[d]).join(' '));
+    if (currentLetters) parts.push(currentLetters.toUpperCase().split('').join('. ') + '.');
+    if (currentNumbers) parts.push(currentNumbers.split('').map(d => numberWords[d]).join(', '));
 
-    const spelling = parts.join(', ');
+    const spelling = parts.join(' ');
 
     return { fullEmail, spelling };
   };
