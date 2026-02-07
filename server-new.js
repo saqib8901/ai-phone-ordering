@@ -356,6 +356,16 @@ const server = app.listen(PORT, () => {
 // Initialize WebSocket server
 wsService.initialize(server);
 
+// Initialize Deepgram Media Stream WebSocket server
+const { initMediaStreamServer } = require('./src/routes/media-stream');
+const deepgramService = require('./src/services/deepgram');
+if (deepgramService.isConfigured()) {
+  initMediaStreamServer(server);
+  console.log('[Server] Deepgram media stream server initialized');
+} else {
+  console.log('[Server] Deepgram not configured - using Twilio STT fallback');
+}
+
 // Initialize demo data on startup (for production dashboard testing)
 (async () => {
   try {

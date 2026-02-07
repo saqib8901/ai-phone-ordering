@@ -33,6 +33,11 @@ const { OrderModificationHandler } = require('../lib/order-modification');
 // Email service for appointment notifications
 const emailService = require('../services/email');
 
+// Deepgram STT service for improved email transcription
+const deepgramService = require('../services/deepgram');
+const { registerStreamCallback, getStreamInfo, clearStream } = require('./media-stream');
+const USE_DEEPGRAM_FOR_EMAIL = process.env.USE_DEEPGRAM_FOR_EMAIL !== 'false' && deepgramService.isConfigured();
+
 const FAST_ROUTER_ENABLED = process.env.FAST_ROUTER_ENABLED === 'true';
 
 // Optional Twilio webhook validation
@@ -381,6 +386,28 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   if (digits && !speech) {
     speech = digits;  // Treat digits as speech input
     log({ path: 'dtmf_input', digits, slot: convSM.currentSlotBeingCollected });
+  }
+
+  // Check for Deepgram transcription (for email collection)
+  // If Deepgram is active and has a result, use it over Twilio's STT
+  if (session.deepgramStreamActive && session.deepgramEmailTranscript) {
+    const deepgramResult = session.deepgramEmailTranscript;
+    const twilioResult = speech;
+
+    // Use Deepgram's transcription for email - it's more accurate for spelled words
+    // Only if this looks like email input (contains @ or "at" or spelled letters)
+    const looksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[a-z]\s+[a-z]/i.test(deepgramResult);
+
+    if (looksLikeEmail && deepgramResult.length >= 5) {
+      console.log(`[Voice] Using Deepgram transcription for email: "${deepgramResult}" (Twilio had: "${twilioResult}")`);
+      speech = deepgramResult;
+      MetricsCollector.recordEvent(callSid, 'deepgram_email_used', { deepgram: deepgramResult, twilio: twilioResult });
+    } else {
+      console.log(`[Voice] Deepgram result not email-like, using Twilio: "${twilioResult}" (Deepgram: "${deepgramResult}")`);
+    }
+
+    // Clear the Deepgram transcript after use
+    session.deepgramEmailTranscript = null;
   }
 
   // Handle "this one" for phone number (use caller's number)
@@ -747,6 +774,16 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         } else if (data.first_name || data.preferred_date || data.preferred_time) {
           flow.step = 'collect_info';
         }
+
+        // Stop Deepgram stream when email is confirmed (save resources)
+        if (session.deepgramStreamActive && data.email && !data.email_pending_confirmation) {
+          console.log(`[Voice] Email confirmed, stopping Deepgram stream for call ${callSid}`);
+          // Add <Stop><Stream> to stop the media stream
+          const stopStream = twiml.stop();
+          stopStream.stream({ name: 'deepgram-email' });
+          session.deepgramStreamActive = false;
+          clearStream(callSid);
+        }
       }
 
       // Set intent for flow handling
@@ -767,6 +804,30 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       const isAskingForEmail = (flow.collectedData.phone && !flow.collectedData.email) ||
                                flow.collectedData.email_pending_confirmation;
       const gatherOptions = isAskingForEmail ? gatherEmailOpts(session) : gatherCPAOpts(session);
+
+      // Start Deepgram media stream for better email transcription
+      if (isAskingForEmail && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
+        const baseUrl = process.env.BASE_URL || `https://${req.get('host')}`;
+        const wsUrl = baseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
+
+        // Register callback to receive Deepgram transcription
+        registerStreamCallback(callSid, (transcript) => {
+          console.log(`[Voice] Deepgram email transcription: "${transcript}"`);
+          session.deepgramEmailTranscript = transcript;
+        });
+
+        // Start the stream - this runs alongside Gather
+        const startElement = twiml.start();
+        startElement.stream({
+          name: 'deepgram-email',
+          url: `${wsUrl}/media-stream`,
+          track: 'inbound_track'  // Only caller's audio
+        });
+
+        session.deepgramStreamActive = true;
+        console.log(`[Voice] Started Deepgram stream for email collection on call ${callSid}`);
+      }
+
       const gather = twiml.gather(gatherOptions);
 
       // Add volume guidance if we've had multiple low confidence attempts
@@ -1300,6 +1361,8 @@ router.post('/status', twilioWebhookAuth, async (req, res) => {
       callLogger.endCall(callSid, finalStatus, null, false, null);
       stateMachine.cleanup(callSid);
     }
+    // Clean up any Deepgram stream for this call
+    clearStream(callSid);
   }
 
   res.sendStatus(200);
