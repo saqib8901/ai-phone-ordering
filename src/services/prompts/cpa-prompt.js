@@ -554,7 +554,7 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Helper to format email for natural phone confirmation
-  // Uses clear spelling with phonetic alphabet and number words
+  // Uses SIMPLIFIED chunk-based spelling (not every letter with phonetic)
   const formatEmailForConfirmation = (email) => {
     const [username, domain] = email.split('@');
     if (!domain) return email;
@@ -565,38 +565,54 @@ function getCPAFastResponse(speech, session) {
     // Common domains we can say naturally
     const naturalDomains = ['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'aol', 'msn', 'live'];
 
-    // Phonetic alphabet for ALL letters (clearer on phone)
-    const phoneticMap = {
-      'a': 'A as in Apple', 'b': 'B as in Bob', 'c': 'C as in Cat',
-      'd': 'D as in David', 'e': 'E as in Echo', 'f': 'F as in Frank',
-      'g': 'G as in Golf', 'h': 'H as in Hotel', 'i': 'I as in India',
-      'j': 'J as in John', 'k': 'K as in King', 'l': 'L as in Larry',
-      'm': 'M as in Mike', 'n': 'N as in Nancy', 'o': 'O as in Oscar',
-      'p': 'P as in Paul', 'q': 'Q as in Queen', 'r': 'R as in Robert',
-      's': 'S as in Sam', 't': 'T as in Tom', 'u': 'U as in Uncle',
-      'v': 'V as in Victor', 'w': 'W as in William', 'x': 'X as in X-ray',
-      'y': 'Y as in Yellow', 'z': 'Z as in Zebra'
-    };
-
     // Number words for clarity
     const numberWords = {
       '0': 'zero', '1': 'one', '2': 'two', '3': 'three', '4': 'four',
       '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine'
     };
 
-    // Spell out username clearly with phonetic alphabet
-    const spellUsernameClear = (str) => {
-      const parts = [];
+    // Split username into chunks (letters vs numbers vs special chars)
+    // e.g., "john42" -> "john, 42" -> "john, four two"
+    const formatUsernameChunks = (str) => {
+      const chunks = [];
+      let currentChunk = '';
+      let currentType = null; // 'letter', 'number', 'special'
+
       for (const char of str.toLowerCase()) {
-        if (char === '.') parts.push('dot');
-        else if (char === '-') parts.push('dash');
-        else if (char === '_') parts.push('underscore');
-        else if (numberWords[char]) parts.push(numberWords[char]);
-        else if (phoneticMap[char]) parts.push(phoneticMap[char]);
-        else parts.push(char.toUpperCase());
+        let charType;
+        if (/[a-z]/.test(char)) charType = 'letter';
+        else if (/[0-9]/.test(char)) charType = 'number';
+        else charType = 'special';
+
+        if (currentType && charType !== currentType) {
+          // Flush current chunk
+          if (currentType === 'number') {
+            // Convert numbers to words
+            chunks.push(currentChunk.split('').map(d => numberWords[d]).join(' '));
+          } else if (currentType === 'special') {
+            chunks.push(currentChunk === '.' ? 'dot' : currentChunk === '-' ? 'dash' : currentChunk === '_' ? 'underscore' : currentChunk);
+          } else {
+            chunks.push(currentChunk);
+          }
+          currentChunk = char;
+        } else {
+          currentChunk += char;
+        }
+        currentType = charType;
       }
-      // Join with comma-space for natural pauses in TTS
-      return parts.join(', ');
+
+      // Flush last chunk
+      if (currentChunk) {
+        if (currentType === 'number') {
+          chunks.push(currentChunk.split('').map(d => numberWords[d]).join(' '));
+        } else if (currentType === 'special') {
+          chunks.push(currentChunk === '.' ? 'dot' : currentChunk === '-' ? 'dash' : currentChunk === '_' ? 'underscore' : currentChunk);
+        } else {
+          chunks.push(currentChunk);
+        }
+      }
+
+      return chunks.join(', ');
     };
 
     // Format domain naturally
@@ -609,11 +625,60 @@ function getCPAFastResponse(speech, session) {
     const tldPart = tldMap[tld] || `dot ${tld}`;
 
     // Return format for clear confirmation
+    // e.g., "john42@gmail.com" -> "john, four two, at gmail dot com"
     return {
       fullEmail: `${username} at ${domainPart} ${tldPart}`,
-      spelledOut: `${spellUsernameClear(username)}, at, ${domainPart}, ${tldPart}`
+      chunked: `${formatUsernameChunks(username)}, at ${domainPart}, ${tldPart}`
     };
   };
+
+  // Handle username-only correction (user said the domain was correct, only username is wrong)
+  if (collectedData.email_username_only) {
+    // User is providing just the username part
+    let username = lower.trim()
+      .replace(/\s+/g, '')
+      .replace(/\bat\b.*$/gi, ''); // Remove anything after "at" if they said it
+
+    if (username.length >= 2 && /^[a-z0-9._-]+$/i.test(username)) {
+      // Combine with previous domain or default to gmail
+      const previousDomain = collectedData.email ? collectedData.email.split('@')[1] : 'gmail.com';
+      const fullEmail = `${username}@${previousDomain}`;
+      const confirmation = formatEmailForConfirmation(fullEmail);
+
+      return {
+        reply: `Got it. So the email is ${confirmation.fullEmail}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: fullEmail, email_pending_confirmation: true, email_username_only: false }
+      };
+    }
+  }
+
+  // Handle domain-only correction (user said the username was correct, only domain is wrong)
+  if (collectedData.email_domain_only && collectedData.email_username) {
+    // User is providing just the domain part
+    let domain = lower.trim()
+      .replace(/\bat\s*/gi, '')
+      .replace(/\bdot\s*/gi, '.')
+      .replace(/\s+/g, '');
+
+    // Add .com if they just said a domain name
+    if (!domain.includes('.')) {
+      domain = domain + '.com';
+    }
+
+    if (domain.length >= 4 && domain.includes('.')) {
+      const fullEmail = `${collectedData.email_username}@${domain}`;
+      const confirmation = formatEmailForConfirmation(fullEmail);
+
+      return {
+        reply: `Got it. So the email is ${confirmation.fullEmail}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: fullEmail, email_pending_confirmation: true, email_domain_only: false, email_username: null }
+      };
+    }
+  }
 
   // We have name and phone but need email
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
@@ -651,6 +716,56 @@ function getCPAFastResponse(speech, session) {
     };
     for (const [word, digit] of Object.entries(numberWords)) {
       normalizedEmail = normalizedEmail.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);
+    }
+
+    // Step 2.5: Handle phonetic alphabet ("A as in Apple" -> "a", "B as in Bob" -> "b")
+    const phoneticPatterns = [
+      // Common phonetic alphabet patterns
+      { pattern: /\ba(?:\s+(?:as\s+in|like|for)\s+)?(?:alpha|apple|adam|ant)\b/gi, letter: 'a' },
+      { pattern: /\bb(?:\s+(?:as\s+in|like|for)\s+)?(?:bravo|bob|boy|ball)\b/gi, letter: 'b' },
+      { pattern: /\bc(?:\s+(?:as\s+in|like|for)\s+)?(?:charlie|cat|car)\b/gi, letter: 'c' },
+      { pattern: /\bd(?:\s+(?:as\s+in|like|for)\s+)?(?:delta|david|dog|dan)\b/gi, letter: 'd' },
+      { pattern: /\be(?:\s+(?:as\s+in|like|for)\s+)?(?:echo|edward|egg)\b/gi, letter: 'e' },
+      { pattern: /\bf(?:\s+(?:as\s+in|like|for)\s+)?(?:foxtrot|frank|fox)\b/gi, letter: 'f' },
+      { pattern: /\bg(?:\s+(?:as\s+in|like|for)\s+)?(?:golf|george|go)\b/gi, letter: 'g' },
+      { pattern: /\bh(?:\s+(?:as\s+in|like|for)\s+)?(?:hotel|henry|hat)\b/gi, letter: 'h' },
+      { pattern: /\bi(?:\s+(?:as\s+in|like|for)\s+)?(?:india|igloo|ice)\b/gi, letter: 'i' },
+      { pattern: /\bj(?:\s+(?:as\s+in|like|for)\s+)?(?:juliet|john|jack)\b/gi, letter: 'j' },
+      { pattern: /\bk(?:\s+(?:as\s+in|like|for)\s+)?(?:kilo|king|kate)\b/gi, letter: 'k' },
+      { pattern: /\bl(?:\s+(?:as\s+in|like|for)\s+)?(?:lima|larry|lion)\b/gi, letter: 'l' },
+      { pattern: /\bm(?:\s+(?:as\s+in|like|for)\s+)?(?:mike|mary|man)\b/gi, letter: 'm' },
+      { pattern: /\bn(?:\s+(?:as\s+in|like|for)\s+)?(?:november|nancy|no)\b/gi, letter: 'n' },
+      { pattern: /\bo(?:\s+(?:as\s+in|like|for)\s+)?(?:oscar|orange)\b/gi, letter: 'o' },
+      { pattern: /\bp(?:\s+(?:as\s+in|like|for)\s+)?(?:papa|paul|peter)\b/gi, letter: 'p' },
+      { pattern: /\bq(?:\s+(?:as\s+in|like|for)\s+)?(?:quebec|queen)\b/gi, letter: 'q' },
+      { pattern: /\br(?:\s+(?:as\s+in|like|for)\s+)?(?:romeo|robert|roger)\b/gi, letter: 'r' },
+      { pattern: /\bs(?:\s+(?:as\s+in|like|for)\s+)?(?:sierra|sam|sugar)\b/gi, letter: 's' },
+      { pattern: /\bt(?:\s+(?:as\s+in|like|for)\s+)?(?:tango|tom|tiger)\b/gi, letter: 't' },
+      { pattern: /\bu(?:\s+(?:as\s+in|like|for)\s+)?(?:uniform|uncle)\b/gi, letter: 'u' },
+      { pattern: /\bv(?:\s+(?:as\s+in|like|for)\s+)?(?:victor|victory)\b/gi, letter: 'v' },
+      { pattern: /\bw(?:\s+(?:as\s+in|like|for)\s+)?(?:whiskey|william|water)\b/gi, letter: 'w' },
+      { pattern: /\bx(?:\s+(?:as\s+in|like|for)\s+)?(?:xray|x-ray)\b/gi, letter: 'x' },
+      { pattern: /\by(?:\s+(?:as\s+in|like|for)\s+)?(?:yankee|yellow|yes)\b/gi, letter: 'y' },
+      { pattern: /\bz(?:\s+(?:as\s+in|like|for)\s+)?(?:zulu|zebra|zero)\b/gi, letter: 'z' }
+    ];
+
+    for (const { pattern, letter } of phoneticPatterns) {
+      normalizedEmail = normalizedEmail.replace(pattern, letter);
+    }
+
+    // Also handle standalone phonetic words without the letter prefix
+    // e.g., "alpha bravo" -> "ab"
+    const standalonePhonetic = {
+      'alpha': 'a', 'bravo': 'b', 'charlie': 'c', 'delta': 'd', 'echo': 'e',
+      'foxtrot': 'f', 'golf': 'g', 'hotel': 'h', 'india': 'i', 'juliet': 'j',
+      'kilo': 'k', 'lima': 'l', 'mike': 'm', 'november': 'n', 'oscar': 'o',
+      'papa': 'p', 'quebec': 'q', 'romeo': 'r', 'sierra': 's', 'tango': 't',
+      'uniform': 'u', 'victor': 'v', 'whiskey': 'w', 'xray': 'x', 'x-ray': 'x',
+      'yankee': 'y', 'zulu': 'z'
+    };
+
+    for (const [word, letter] of Object.entries(standalonePhonetic)) {
+      normalizedEmail = normalizedEmail.replace(new RegExp(`\\b${word}\\b`, 'gi'), letter);
     }
 
     // Step 3: Handle dash-separated letters (from confirmation read-back)
@@ -703,9 +818,10 @@ function getCPAFastResponse(speech, session) {
       const email = emailMatch[1].toLowerCase();
       const confirmation = formatEmailForConfirmation(email);
 
-      // Use Retell-style: say full email, then spell username slowly
+      // Say email in chunks (simpler than spelling every letter)
+      // e.g., "john42 at gmail dot com - that's john, four two, at gmail, dot com"
       return {
-        reply: `So that's ${confirmation.fullEmail}. Let me spell that back: ${confirmation.spelledOut}. Is that correct?`,
+        reply: `So that's ${confirmation.fullEmail}. That's ${confirmation.chunked}. Is that correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: email, email_pending_confirmation: true }
@@ -747,14 +863,95 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // No to email confirmation -> ask for email again
+    // No to email confirmation -> track attempts and ask which part is wrong
     if (/^(no|nope|that's not right|wrong|incorrect|not correct)\b/i.test(lower)) {
+      const emailAttempts = (collectedData.email_attempts || 0) + 1;
+
+      // After 3 failed attempts, offer to skip email
+      if (emailAttempts >= 3) {
+        return {
+          reply: "I'm having trouble getting your email right. Would you like to continue without it? We can contact you by phone instead.",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email_attempts: emailAttempts, email_skip_offered: true, email_pending_confirmation: false }
+        };
+      }
+
       return {
-        reply: "I apologize. Could you spell your email address again, letter by letter?",
+        reply: "I apologize. Is it the part before the 'at' sign that's wrong, or the domain after it?",
         mode: "general",
         intent: "appointment",
-        collected_data: { email: null, email_pending_confirmation: false }  // Clear email and flag
+        collected_data: { email_correction_mode: true, email_attempts: emailAttempts }
       };
+    }
+
+    // Handle user response to "skip email" offer
+    if (collectedData.email_skip_offered) {
+      if (/^(yes|yeah|sure|okay|ok|that's fine|fine|continue)\b/i.test(lower)) {
+        // User wants to skip email - use placeholder and proceed to confirmation
+        const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
+
+        let appointmentInfo = '';
+        if (collectedData.preferred_time) {
+          const apptDate = new Date(collectedData.preferred_time);
+          const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+          const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+          appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
+        } else if (flow.earliestSlot) {
+          const apptDate = parseSlotDate(flow.earliestSlot);
+          const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+          const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+          appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
+        }
+
+        return {
+          reply: `No problem! Let me confirm: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}${appointmentInfo}. Is that correct?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: 'not_provided@placeholder.com', email_pending_confirmation: false, email_skip_offered: false }
+        };
+      } else if (/^(no|try again|one more|let me try)\b/i.test(lower)) {
+        // User wants to try email again
+        return {
+          reply: "Okay, let's try once more. Please spell your email address slowly, letter by letter.",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: null, email_pending_confirmation: false, email_skip_offered: false, email_attempts: 0 }
+        };
+      }
+    }
+
+    // Handle correction mode - user specifies which part is wrong
+    if (collectedData.email_correction_mode) {
+      const mentionsBefore = /\b(before|first|name|username|beginning|start)\b/i.test(lower);
+      const mentionsAfter = /\b(after|domain|at|gmail|yahoo|end|second)\b/i.test(lower);
+      const mentionsBoth = /\b(both|all|whole|everything)\b/i.test(lower);
+
+      if (mentionsBefore || mentionsBoth) {
+        return {
+          reply: "No problem. What's the part before the 'at' sign? Please spell it slowly.",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: null, email_pending_confirmation: false, email_correction_mode: false, email_username_only: true }
+        };
+      } else if (mentionsAfter) {
+        // Keep the username, just ask for domain
+        const currentUsername = collectedData.email ? collectedData.email.split('@')[0] : '';
+        return {
+          reply: "Got it. What's the correct email domain? For example, gmail dot com or yahoo dot com.",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email_pending_confirmation: false, email_correction_mode: false, email_domain_only: true, email_username: currentUsername }
+        };
+      } else {
+        // Unclear - ask again
+        return {
+          reply: "Is it the first part before the 'at' sign, or the domain part like gmail dot com?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: {}
+        };
+      }
     }
   }
 

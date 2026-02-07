@@ -412,12 +412,22 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         reply = "I'm sorry, I didn't catch that. Are you still there?";
       }
     } else if (session.clarificationAttempts === 2) {
+      // Second attempt - suggest speaking louder/closer to phone
       if (lang === 'es') {
-        reply = "Todavía no puedo escucharte. Por favor tome su tiempo.";
+        reply = "Tengo dificultad para escucharte. ¿Podrías hablar un poco más cerca del teléfono o un poco más fuerte?";
       } else if (lang === 'zh') {
-        reply = "我还是听不到。请慢慢说。";
+        reply = "我很难听到你的声音。你能靠近电话一点或大声一点吗？";
       } else {
-        reply = "I'm having trouble hearing you. Please take your time.";
+        reply = "I'm having trouble hearing you. Could you speak a little closer to the phone or a bit louder?";
+      }
+    } else if (session.clarificationAttempts >= 4) {
+      // After 4 attempts, offer alternatives
+      if (lang === 'es') {
+        reply = "Todavía tengo dificultad para escucharte. ¿Te gustaría intentar llamar de nuevo, o dejar un mensaje de voz?";
+      } else if (lang === 'zh') {
+        reply = "我仍然很难听到你。你想再打一次电话还是留言？";
+      } else {
+        reply = "I'm still having trouble hearing you clearly. Would you like to try calling back, or would you prefer to leave a voicemail?";
       }
     } else {
       // CPA agents - figure out what we were asking and repeat it
@@ -479,9 +489,20 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Log user message
   callLogger.logMessage(callSid, 'user', speech, sttConfidence);
 
-  // Track low confidence
-  if (sttConfidence < 0.6) {
+  // Track low confidence in session (for volume guidance)
+  if (sttConfidence < 0.5) {
+    session.lowConfidenceAttempts = (session.lowConfidenceAttempts || 0) + 1;
     MetricsCollector.recordLowConfidence(callSid, sttConfidence, speech);
+    console.log(`[Voice] Low confidence detected (${sttConfidence.toFixed(2)}), attempts: ${session.lowConfidenceAttempts}`);
+
+    // After 2 low confidence attempts, add volume guidance to next response
+    if (session.lowConfidenceAttempts === 2) {
+      session.addVolumeGuidance = true;
+    }
+  } else if (sttConfidence >= 0.8) {
+    // Reset low confidence counter on clear speech
+    session.lowConfidenceAttempts = 0;
+    session.addVolumeGuidance = false;
   }
 
   // Reset confusion counters on successful speech recognition
@@ -711,7 +732,15 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
                                flow.collectedData.email_pending_confirmation;
       const gatherOptions = isAskingForEmail ? gatherEmailOpts(session) : gatherCPAOpts(session);
       const gather = twiml.gather(gatherOptions);
-      await sayWithElevenLabs(gather, fastResponse.reply, { session, callSid });
+
+      // Add volume guidance if we've had multiple low confidence attempts
+      let replyToSpeak = fastResponse.reply;
+      if (session.addVolumeGuidance) {
+        replyToSpeak = "I'm having a little trouble hearing you clearly. " + replyToSpeak;
+        session.addVolumeGuidance = false; // Only say it once
+      }
+
+      await sayWithElevenLabs(gather, replyToSpeak, { session, callSid });
 
       twiml.redirect('/twilio/assistant');
 
