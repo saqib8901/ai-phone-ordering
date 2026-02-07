@@ -1298,11 +1298,51 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Continue conversation - use appropriate gather options
   const isCollectingPhone = convSM.currentSlotBeingCollected === 'phone';
+
+  // For CPA agents in OpenAI path: Check if we're asking for email and start Deepgram
+  if (isCPAAgent) {
+    const flow = session.cpaAppointmentFlow;
+    if (flow) {
+      const isAskingForEmailLLM = (flow.collectedData.phone && !flow.collectedData.email) ||
+                                   flow.collectedData.email_pending_confirmation;
+
+      // Start Deepgram media stream for better email transcription (OpenAI path)
+      if (isAskingForEmailLLM && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
+        const baseUrl = process.env.BASE_URL || `https://${req.get('host')}`;
+        const wsUrl = baseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
+        const streamUrl = `${wsUrl}/media-stream`;
+
+        console.log(`[Voice] Deepgram stream config (LLM path): BASE_URL=${process.env.BASE_URL}, host=${req.get('host')}, streamUrl=${streamUrl}`);
+
+        // Register callback to receive Deepgram transcription
+        registerStreamCallback(callSid, (transcript) => {
+          console.log(`[Voice] Deepgram email transcription: "${transcript}"`);
+          session.deepgramEmailTranscript = transcript;
+        });
+
+        // Start the stream - this runs alongside Gather
+        const startElement = twiml.start();
+        startElement.stream({
+          name: 'deepgram-email',
+          url: streamUrl,
+          track: 'inbound'
+        });
+
+        session.deepgramStreamActive = true;
+        console.log(`[Voice] Started Deepgram stream for email collection on call ${callSid} (LLM path)`);
+      }
+    }
+  }
+
   let gatherOptions;
   if (isCollectingPhone) {
     gatherOptions = gatherPhoneOpts(session);
   } else if (isCPAAgent) {
-    gatherOptions = gatherCPAOpts(session);  // CPA agents use longer timeouts, no barge-in
+    // Check if we're asking for email to use email-specific gather
+    const flow = session.cpaAppointmentFlow;
+    const isAskingForEmailLLM = flow && ((flow.collectedData.phone && !flow.collectedData.email) ||
+                                          flow.collectedData.email_pending_confirmation);
+    gatherOptions = isAskingForEmailLLM ? gatherEmailOpts(session) : gatherCPAOpts(session);
   } else {
     gatherOptions = gatherOpts(session);
   }
