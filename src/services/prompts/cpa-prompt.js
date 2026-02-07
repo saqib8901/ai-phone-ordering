@@ -553,7 +553,7 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Helper to format email for natural phone confirmation
-  // Uses Retell-style approach: say full email, then spell username slowly with pauses
+  // Uses clear spelling with phonetic alphabet and number words
   const formatEmailForConfirmation = (email) => {
     const [username, domain] = email.split('@');
     if (!domain) return email;
@@ -564,27 +564,38 @@ function getCPAFastResponse(speech, session) {
     // Common domains we can say naturally
     const naturalDomains = ['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'aol', 'msn', 'live'];
 
-    // Phonetic alphabet for confusable letters
+    // Phonetic alphabet for ALL letters (clearer on phone)
     const phoneticMap = {
-      'b': 'B as in Bob', 'd': 'D as in David',
-      'm': 'M as in Mike', 'n': 'N as in Nancy',
-      'f': 'F as in Frank', 's': 'S as in Sam',
-      'p': 'P as in Paul', 't': 'T as in Tom'
+      'a': 'A as in Apple', 'b': 'B as in Bob', 'c': 'C as in Cat',
+      'd': 'D as in David', 'e': 'E as in Echo', 'f': 'F as in Frank',
+      'g': 'G as in Golf', 'h': 'H as in Hotel', 'i': 'I as in India',
+      'j': 'J as in John', 'k': 'K as in King', 'l': 'L as in Larry',
+      'm': 'M as in Mike', 'n': 'N as in Nancy', 'o': 'O as in Oscar',
+      'p': 'P as in Paul', 'q': 'Q as in Queen', 'r': 'R as in Robert',
+      's': 'S as in Sam', 't': 'T as in Tom', 'u': 'U as in Uncle',
+      'v': 'V as in Victor', 'w': 'W as in William', 'x': 'X as in X-ray',
+      'y': 'Y as in Yellow', 'z': 'Z as in Zebra'
     };
 
-    // Spell out username S-L-O-W-L-Y with ellipsis pauses
-    const spellUsernameSlow = (str) => {
+    // Number words for clarity
+    const numberWords = {
+      '0': 'zero', '1': 'one', '2': 'two', '3': 'three', '4': 'four',
+      '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine'
+    };
+
+    // Spell out username clearly with phonetic alphabet
+    const spellUsernameClear = (str) => {
       const parts = [];
-      for (const char of str) {
+      for (const char of str.toLowerCase()) {
         if (char === '.') parts.push('dot');
         else if (char === '-') parts.push('dash');
         else if (char === '_') parts.push('underscore');
-        else if (/[0-9]/.test(char)) parts.push(char);
+        else if (numberWords[char]) parts.push(numberWords[char]);
         else if (phoneticMap[char]) parts.push(phoneticMap[char]);
         else parts.push(char.toUpperCase());
       }
-      // Join with "..." to create pauses in speech
-      return parts.join('... ');
+      // Join with comma-space for natural pauses in TTS
+      return parts.join(', ');
     };
 
     // Format domain naturally
@@ -596,10 +607,10 @@ function getCPAFastResponse(speech, session) {
     const tldMap = { 'com': 'dot com', 'net': 'dot net', 'org': 'dot org', 'edu': 'dot edu', 'gov': 'dot gov' };
     const tldPart = tldMap[tld] || `dot ${tld}`;
 
-    // Return format: "So that's [full email]. Let me spell the first part: [spelled slowly]... at [domain] [tld]"
+    // Return format for clear confirmation
     return {
       fullEmail: `${username} at ${domainPart} ${tldPart}`,
-      spelledOut: `${spellUsernameSlow(username)}... at ${domainPart} ${tldPart}`
+      spelledOut: `${spellUsernameClear(username)}, at, ${domainPart}, ${tldPart}`
     };
   };
 
@@ -622,10 +633,20 @@ function getCPAFastResponse(speech, session) {
       .replace(/\bhot\s*mail\b/gi, 'hotmail')
       .replace(/\bi\s*cloud\b/gi, 'icloud');
 
-    // Step 2: Convert number words to digits
+    // Step 2: Convert number words to digits (including common misheard words)
     const numberWords = {
+      // Standard number words
       'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
-      'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9'
+      'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
+      // Common misheard variations
+      'oh': '0', 'o': '0',           // "oh" often means zero
+      'won': '1',                     // "won" sounds like "one"
+      'to': '2', 'too': '2',          // "to/too" sounds like "two"
+      'tree': '3', 'free': '3',       // "tree/free" sounds like "three"
+      'for': '4', 'fore': '4',        // "for/fore" sounds like "four"
+      'sex': '6',                     // "sex" sounds like "six"
+      'ate': '8', 'ait': '8',         // "ate" sounds like "eight"
+      'niner': '9'                    // Military/phonetic "niner"
     };
     for (const [word, digit] of Object.entries(numberWords)) {
       normalizedEmail = normalizedEmail.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);

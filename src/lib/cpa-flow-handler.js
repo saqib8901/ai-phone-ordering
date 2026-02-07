@@ -57,8 +57,10 @@ function normalizeEmail(rawEmail) {
     .replace(/___AT___/g, '@')
     .replace(/___DOT___/g, '.');
 
-  // Step 5: Convert number words to digits
+  // Step 5: Convert number words to digits (including common misheard words)
   normalized = normalized
+    // Standard number words
+    .replace(/\bzero\b/gi, '0')
     .replace(/\bone\b/gi, '1')
     .replace(/\btwo\b/gi, '2')
     .replace(/\bthree\b/gi, '3')
@@ -68,7 +70,17 @@ function normalizeEmail(rawEmail) {
     .replace(/\bseven\b/gi, '7')
     .replace(/\beight\b/gi, '8')
     .replace(/\bnine\b/gi, '9')
-    .replace(/\bzero\b/gi, '0');
+    // Common misheard variations
+    .replace(/\boh\b/gi, '0')       // "oh" often means zero
+    .replace(/\bwon\b/gi, '1')      // "won" sounds like "one"
+    .replace(/\bto\b/gi, '2')       // "to" sounds like "two" (careful - might affect "at")
+    .replace(/\btoo\b/gi, '2')      // "too" sounds like "two"
+    .replace(/\btree\b/gi, '3')     // "tree" sounds like "three"
+    .replace(/\bfor\b/gi, '4')      // "for" sounds like "four"
+    .replace(/\bfore\b/gi, '4')     // "fore" sounds like "four"
+    .replace(/\bate\b/gi, '8')      // "ate" sounds like "eight"
+    .replace(/\bait\b/gi, '8')      // "ait" sounds like "eight"
+    .replace(/\bniner\b/gi, '9');   // Military/phonetic "niner"
 
   // Step 6: Remove remaining spaces
   normalized = normalized.replace(/\s+/g, '');

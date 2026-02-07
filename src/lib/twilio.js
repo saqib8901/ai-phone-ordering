@@ -100,18 +100,32 @@ function gatherEmailOpts(session) {
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
-    timeout: 8,                   // Longer timeout for spelling
+    timeout: 10,                  // Longer timeout for spelling
     language: lang.code,
-    speechTimeout: 'auto',
+    speechTimeout: 4,             // Fixed 4-second silence (not auto) - gives time between letters
     bargeIn: false,               // Don't interrupt while user is spelling
     speechModel: 'phone_call',
     enhanced: true,
     profanityFilter: false,
-    // Hints for spelled-out email: letters, numbers, common words
+    // Extensive hints for spelled-out email
     hints: 'A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,' +
-           '0,1,2,3,4,5,6,7,8,9,zero,one,two,three,four,five,six,seven,eight,nine,' +
-           'at,dot,dash,underscore,gmail,yahoo,outlook,hotmail,icloud,aol,' +
-           'yes,no,correct,that is correct,that is right'
+           // Numbers as digits and words
+           '0,1,2,3,4,5,6,7,8,9,' +
+           'zero,one,two,three,four,five,six,seven,eight,nine,' +
+           // Common misheard words for numbers
+           'ate,to,too,for,won,tree,sex,niner,' +
+           // Phonetic alphabet
+           'alpha,bravo,charlie,delta,echo,foxtrot,golf,hotel,india,juliet,' +
+           'kilo,lima,mike,november,oscar,papa,quebec,romeo,sierra,tango,' +
+           'uniform,victor,whiskey,xray,yankee,zulu,' +
+           // Common phonetic helpers
+           'as in,like,' +
+           // Email specific
+           'at,at sign,dot,period,dash,hyphen,underscore,' +
+           'gmail,yahoo,outlook,hotmail,icloud,aol,msn,live,' +
+           'dot com,dot net,dot org,' +
+           // Confirmation words
+           'yes,no,correct,that is correct,that is right,wrong,incorrect'
   };
 }
 
