@@ -689,6 +689,16 @@ function getCPAFastResponse(speech, session) {
       .replace(/\bhot\s*mail\b/gi, 'hotmail')
       .replace(/\bi\s*cloud\b/gi, 'icloud');
 
+    // Step 1.5: Clean up STT-inserted punctuation between spelled letters
+    // STT often inserts periods/commas when user spells: "S a q. I b s h, a m s e" -> "S a q I b s h a m s e"
+    normalizedEmail = normalizedEmail
+      // Remove periods followed by space (but not in domain like ".com")
+      .replace(/\.\s+(?=[a-z\s])/gi, ' ')
+      // Remove commas followed by space
+      .replace(/,\s+/g, ' ')
+      // Remove standalone periods/commas between single characters
+      .replace(/([a-z0-9])\s*[.,]\s*([a-z0-9])/gi, '$1 $2');
+
     // Step 2: Convert number words to digits (including common misheard words)
     const numberWords = {
       // Standard number words
