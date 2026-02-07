@@ -10,7 +10,7 @@ const twilioClient = twilio(
 );
 
 const { getSession, clearSession } = require('../lib/session');
-const { gatherOpts, gatherPhoneOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
+const { gatherOpts, gatherPhoneOpts, gatherEmailOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
@@ -405,20 +405,42 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       } else if (lang === 'zh') {
         reply = "我没听到。你还在吗？";
       } else {
-        reply = "I didn't hear anything. Are you still there?";
+        reply = "I'm sorry, I didn't catch that. Are you still there?";
       }
     } else if (session.clarificationAttempts === 2) {
       if (lang === 'es') {
-        reply = "Todavía no puedo escucharte. ¿Puedes hablar un poco más alto?";
+        reply = "Todavía no puedo escucharte. Por favor tome su tiempo.";
       } else if (lang === 'zh') {
-        reply = "我还是听不到。你能说大声一点吗？";
+        reply = "我还是听不到。请慢慢说。";
       } else {
-        reply = "Still can't hear you. Could you speak a bit louder?";
+        reply = "I'm having trouble hearing you. Please take your time.";
       }
     } else {
-      // CPA agents get a simple prompt, not restaurant-specific slot questions
+      // CPA agents - figure out what we were asking and repeat it
       if (isCPAAgent) {
-        reply = "Are you still there? How can I help you today?";
+        const flow = session.cpaAppointmentFlow || {};
+        const data = flow.collectedData || {};
+
+        // Determine what we need next and ask for it specifically
+        if (data.phone && !data.email) {
+          reply = "I'm still here. Could you please spell out your email address, letter by letter?";
+        } else if (data.last_name && !data.phone) {
+          reply = "I'm still here. What's the best phone number to reach you at?";
+        } else if (data.first_name && !data.last_name) {
+          reply = "I'm still here. And what's your last name?";
+        } else if (data.referral_source && !data.first_name) {
+          reply = "I'm still here. Can I get your first name please?";
+        } else if (data.tax_type && !data.referral_source) {
+          reply = "I'm still here. How did you hear about us?";
+        } else if (data.is_new_client !== undefined && !data.tax_type) {
+          reply = "I'm still here. Do you have business taxes, personal taxes, or both?";
+        } else if (data.preferred_time && data.is_new_client === undefined) {
+          reply = "I'm still here. Is this your first time filing with us?";
+        } else if (flow.earliestSlot && !data.preferred_time) {
+          reply = "I'm still here. What day and time works best for you?";
+        } else {
+          reply = "I'm still here. How can I help you today?";
+        }
       } else {
         const need = nextMissingSlot(session.order);
         if (lang === 'es') {
@@ -672,7 +694,11 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         }
       }
 
-      const gather = twiml.gather(gatherOpts(session));
+      // Use email-specific gather when asking for email (phone was just collected or email needs confirmation)
+      const isAskingForEmail = (flow.collectedData.phone && !flow.collectedData.email) ||
+                               flow.collectedData.email_pending_confirmation;
+      const gatherOptions = isAskingForEmail ? gatherEmailOpts(session) : gatherOpts(session);
+      const gather = twiml.gather(gatherOptions);
       await sayWithElevenLabs(gather, fastResponse.reply, { session, callSid });
 
       twiml.redirect('/twilio/assistant');

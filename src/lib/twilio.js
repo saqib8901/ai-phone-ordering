@@ -58,6 +58,34 @@ function gatherPhoneOpts(session) {
 }
 
 /**
+ * Get Twilio gather options optimized for email collection (spelled out letters)
+ * @param {Object} session - Session object
+ * @returns {Object} Gather options with alphabet hints
+ */
+function gatherEmailOpts(session) {
+  const langKey = session?.langKey || DEFAULT_LANG_KEY;
+  const lang = getLanguage(langKey);
+
+  return {
+    input: 'speech',
+    action: '/twilio/assistant',
+    method: 'POST',
+    timeout: 8,                   // Longer timeout for spelling
+    language: lang.code,
+    speechTimeout: 'auto',
+    bargeIn: false,               // Don't interrupt while user is spelling
+    speechModel: 'phone_call',
+    enhanced: true,
+    profanityFilter: false,
+    // Hints for spelled-out email: letters, numbers, common words
+    hints: 'A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,' +
+           '0,1,2,3,4,5,6,7,8,9,zero,one,two,three,four,five,six,seven,eight,nine,' +
+           'at,dot,dash,underscore,gmail,yahoo,outlook,hotmail,icloud,aol,' +
+           'yes,no,correct,that is correct,that is right'
+  };
+}
+
+/**
  * Say text with SSML formatting (Polly) or play audio (ElevenLabs)
  * @param {Object} target - Twilio response or gather object
  * @param {string} text - Text to say
@@ -133,6 +161,7 @@ async function sayWithElevenLabs(target, text, opts = {}) {
 module.exports = {
   gatherOpts,
   gatherPhoneOpts,
+  gatherEmailOpts,
   saySSML,
   sayWithElevenLabs
 };

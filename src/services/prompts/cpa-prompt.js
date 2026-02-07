@@ -152,11 +152,14 @@ CRITICAL RULES:
 - ONLY extract data the caller actually says
 - If you need their name, ASK FOR IT - don't assume or guess
 - Phone numbers must be 10 digits
-- EMAIL HANDLING (CRITICAL):
-  * Ask caller to SPELL OUT their email letter by letter
-  * You will receive alphanumeric strings - if you hear a number word like "four", transcribe it as "4"
-  * ALWAYS read back the email S-L-O-W-L-Y, letter by letter with dashes (e.g., "j-o-h-n-4-2-at-gmail-dot-com")
-  * NEVER proceed until caller confirms the email is correct
+- EMAIL COLLECTION (CRITICAL - follow this EXACT process):
+  * Step 1: Ask "May I have your email address? Please spell it slowly, letter by letter."
+  * Step 2: After receiving email, say the FULL email once clearly (e.g., "So that's john42 at gmail dot com")
+  * Step 3: Then spell out JUST the username part SLOWLY, one letter at a time with brief pauses
+    Example: "Let me spell that back: J... O... H... N... 4... 2... at gmail dot com"
+  * Step 4: Ask "Is that correct?" and wait for confirmation
+  * NEVER rush through the spelling - pause between each letter
+  * If caller says no or wants to correct, ask them to spell it again slowly
 - When booking: First ask "What day and time works best for you?" - let them choose
 - If their requested time is available (in AVAILABLE APPOINTMENTS), confirm it
 - If their requested time is NOT available, suggest the closest available time from the list
@@ -537,7 +540,7 @@ function getCPAFastResponse(speech, session) {
       const phone = phoneMatch[0].replace(/[-.\s]/g, '');
       if (phone.length === 10) {
         return {
-          reply: `Got it, ${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}. And what's your email address? Please spell it out for me.`,
+          reply: `Got it, ${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}. And what's your email address? Please spell it slowly, letter by letter.`,
           mode: "general",
           intent: "appointment",
           collected_data: { phone: phone }
@@ -550,7 +553,7 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Helper to format email for natural phone confirmation
-  // Reads email in a clear, natural way with phonetic only where truly needed
+  // Uses Retell-style approach: say full email, then spell username slowly with pauses
   const formatEmailForConfirmation = (email) => {
     const [username, domain] = email.split('@');
     if (!domain) return email;
@@ -561,36 +564,43 @@ function getCPAFastResponse(speech, session) {
     // Common domains we can say naturally
     const naturalDomains = ['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'aol', 'msn', 'live'];
 
-    // Only these letter pairs sound identical on phone - use phonetic
-    const confusablePairs = {
-      'b': 'B as in Bob', 'd': 'D as in David',    // b/d sound alike
-      'm': 'M as in Mike', 'n': 'N as in Nancy',   // m/n sound alike
-      'f': 'F as in Frank', 's': 'S as in Sam'     // f/s can sound alike
+    // Phonetic alphabet for confusable letters
+    const phoneticMap = {
+      'b': 'B as in Bob', 'd': 'D as in David',
+      'm': 'M as in Mike', 'n': 'N as in Nancy',
+      'f': 'F as in Frank', 's': 'S as in Sam',
+      'p': 'P as in Paul', 't': 'T as in Tom'
     };
 
-    // Spell out username clearly
-    const spellUsername = (str) => {
+    // Spell out username S-L-O-W-L-Y with ellipsis pauses
+    const spellUsernameSlow = (str) => {
       const parts = [];
       for (const char of str) {
         if (char === '.') parts.push('dot');
         else if (char === '-') parts.push('dash');
         else if (char === '_') parts.push('underscore');
         else if (/[0-9]/.test(char)) parts.push(char);
-        else if (confusablePairs[char]) parts.push(confusablePairs[char]);
+        else if (phoneticMap[char]) parts.push(phoneticMap[char]);
         else parts.push(char.toUpperCase());
       }
-      return parts.join(', ');
+      // Join with "..." to create pauses in speech
+      return parts.join('... ');
     };
 
-    // Format the domain - say common ones naturally
-    const domainPart = naturalDomains.includes(domainName)
+    // Format domain naturally
+    const domainPart = naturalDomains.includes(domainName.toLowerCase())
       ? domainName
-      : domainName.split('').map(c => c.toUpperCase()).join(', ');
+      : domainName;
 
     // Common TLDs
-    const tldPart = { 'com': 'dot com', 'net': 'dot net', 'org': 'dot org', 'edu': 'dot edu', 'gov': 'dot gov' }[tld] || `dot ${tld}`;
+    const tldMap = { 'com': 'dot com', 'net': 'dot net', 'org': 'dot org', 'edu': 'dot edu', 'gov': 'dot gov' };
+    const tldPart = tldMap[tld] || `dot ${tld}`;
 
-    return `${spellUsername(username)}, at, ${domainPart}, ${tldPart}`;
+    // Return format: "So that's [full email]. Let me spell the first part: [spelled slowly]... at [domain] [tld]"
+    return {
+      fullEmail: `${username} at ${domainPart} ${tldPart}`,
+      spelledOut: `${spellUsernameSlow(username)}... at ${domainPart} ${tldPart}`
+    };
   };
 
   // We have name and phone but need email
@@ -671,8 +681,9 @@ function getCPAFastResponse(speech, session) {
       const email = emailMatch[1].toLowerCase();
       const confirmation = formatEmailForConfirmation(email);
 
+      // Use Retell-style: say full email, then spell username slowly
       return {
-        reply: `I have ${confirmation}. Is that correct?`,
+        reply: `So that's ${confirmation.fullEmail}. Let me spell that back: ${confirmation.spelledOut}. Is that correct?`,
         mode: "general",
         intent: "appointment",
         collected_data: { email: email, email_pending_confirmation: true }
