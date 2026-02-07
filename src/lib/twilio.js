@@ -166,25 +166,43 @@ function gatherEmailOpts(session) {
     speechModel: 'phone_call',
     enhanced: true,
     profanityFilter: false,
-    // Extensive hints for spelled-out email
-    hints: 'A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,' +
-           // Numbers as digits and words
-           '0,1,2,3,4,5,6,7,8,9,' +
-           'zero,one,two,three,four,five,six,seven,eight,nine,' +
-           // Common misheard words for numbers
-           'ate,to,too,for,won,tree,sex,niner,' +
-           // Phonetic alphabet
-           'alpha,bravo,charlie,delta,echo,foxtrot,golf,hotel,india,juliet,' +
-           'kilo,lima,mike,november,oscar,papa,quebec,romeo,sierra,tango,' +
-           'uniform,victor,whiskey,xray,yankee,zulu,' +
-           // Common phonetic helpers
-           'as in,like,' +
-           // Email specific
-           'at,at sign,dot,period,dash,hyphen,underscore,' +
-           'gmail,yahoo,outlook,hotmail,icloud,aol,msn,live,' +
-           'dot com,dot net,dot org,' +
-           // Confirmation words
-           'yes,no,correct,that is correct,that is right,wrong,incorrect'
+    // Extensive hints for spelled-out email - Twilio uses these to bias STT
+    hints: [
+      // Individual letters (both cases, explicit)
+      'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
+      'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+      'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
+      'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+      // Spelled letter names (how people say individual letters)
+      'ay', 'bee', 'cee', 'dee', 'ee', 'eff', 'gee', 'aitch', 'eye',
+      'jay', 'kay', 'ell', 'em', 'en', 'oh', 'pee', 'cue', 'arr', 'ess',
+      'tee', 'you', 'vee', 'double u', 'ex', 'why', 'zee', 'zed',
+      // Numbers
+      '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+      'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+      // Common misheard numbers
+      'ate', 'to', 'too', 'for', 'won', 'tree', 'sex', 'niner',
+      // NATO phonetic alphabet
+      'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel',
+      'india', 'juliet', 'kilo', 'lima', 'mike', 'november', 'oscar', 'papa',
+      'quebec', 'romeo', 'sierra', 'tango', 'uniform', 'victor', 'whiskey',
+      'xray', 'x-ray', 'yankee', 'zulu',
+      // Common phonetic alternatives (what people actually say)
+      'apple', 'boy', 'cat', 'david', 'edward', 'frank', 'george', 'henry',
+      'ice', 'john', 'king', 'larry', 'mary', 'nancy', 'orange', 'peter',
+      'queen', 'robert', 'sam', 'tom', 'uncle', 'victory', 'water', 'yellow',
+      // "As in" patterns
+      'as in', 'like', 'for', 'as in apple', 'as in boy', 'as in cat',
+      // Email specific terms
+      'at', 'at sign', 'at symbol', 'dot', 'period', 'dash', 'hyphen', 'underscore',
+      // Common email domains
+      'gmail', 'g mail', 'yahoo', 'outlook', 'hotmail', 'hot mail',
+      'icloud', 'i cloud', 'aol', 'msn', 'live', 'proton', 'protonmail',
+      'dot com', 'dot net', 'dot org', 'dot edu', 'dot gov',
+      // Confirmation words
+      'yes', 'no', 'yeah', 'nope', 'correct', 'wrong', 'incorrect',
+      'that is correct', 'that is right', 'thats right', 'thats wrong'
+    ].join(',')
   };
 }
 

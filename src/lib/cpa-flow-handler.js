@@ -28,6 +28,29 @@ function normalizeEmail(rawEmail) {
 
   let normalized = rawEmail.toLowerCase().trim();
 
+  // Step 0: Clean up STT-inserted punctuation from spelled letters
+  // STT often adds periods/commas when user spells: "s, a Q. I b. S." -> "saqibs"
+
+  // Remove all commas (almost never valid in email, always STT artifact)
+  normalized = normalized.replace(/,/g, ' ');
+
+  // Remove periods that appear after single characters (STT artifact pattern)
+  // "Q." "b." "S." -> remove the period, but preserve ".com" ".net"
+  normalized = normalized.replace(/\b([a-z0-9])\.(?=\s|[a-z0-9]|$)/gi, '$1 ');
+
+  // Remove trailing periods before "at" or end
+  normalized = normalized.replace(/\.+\s*(?=at\b|@|$)/gi, ' ');
+
+  // Remove periods between single characters with optional spaces
+  let prevClean = '';
+  while (prevClean !== normalized) {
+    prevClean = normalized;
+    normalized = normalized.replace(/([a-z0-9])\s*\.\s*([a-z0-9])/gi, '$1 $2');
+  }
+
+  // Normalize multiple spaces
+  normalized = normalized.replace(/\s+/g, ' ').trim();
+
   // Step 1: Protect "at" and "dot" words with placeholders
   // Handle both with and without dashes: "at", "-at-", "-at", "at-"
   normalized = normalized
