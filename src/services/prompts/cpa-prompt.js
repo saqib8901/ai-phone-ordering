@@ -148,6 +148,7 @@ YOUR JOB:
 CRITICAL RULES:
 - Keep responses to 1-2 sentences MAX
 - Ask ONE question at a time
+- NEVER repeat the greeting - it was already given at the start of the call
 - NEVER make up or guess information
 - ONLY extract data the caller actually says
 - If you need their name, ASK FOR IT - don't assume or guess
@@ -848,6 +849,16 @@ function getCPAFastResponse(speech, session) {
     // Match: "hi", "hello", "hey there", "good morning"
     // DON'T match: "hi I need help", "hello this is John"
     if (/^(hi|hello|hey|good morning|good afternoon|good evening)(\s*(there)?)?[.!]?$/i.test(lower)) {
+      // CRITICAL: Don't repeat the greeting if already given
+      // The greeting is given once at the start - don't repeat it
+      if (session?.greetingGiven) {
+        return {
+          reply: "How can I help you today?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: {}
+        };
+      }
       return {
         reply: "Thanks for calling Ahad and Co CPA firm. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?",
         mode: "general",

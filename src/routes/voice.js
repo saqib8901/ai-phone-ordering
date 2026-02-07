@@ -315,6 +315,9 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   callLogger.logMessage(callSid, 'assistant', greeting);
   session.messages.push({ role: 'assistant', content: greeting });
 
+  // Mark greeting as given - prevents repeating the greeting later
+  session.greetingGiven = true;
+
   // Start recording AFTER response is sent (ensures call is in-progress)
   if (shouldRecord) {
     res.on('finish', () => {
@@ -440,7 +443,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         } else if (flow.earliestSlot && !data.preferred_time) {
           reply = "I'm still here. What day and time works best for you?";
         } else {
-          reply = "I'm still here. How can I help you today?";
+          // Don't repeat the greeting - offer specific options instead
+          reply = "I'm still here. Would you like to schedule an appointment, leave a message, or ask a question?";
         }
       } else {
         const need = nextMissingSlot(session.order);
