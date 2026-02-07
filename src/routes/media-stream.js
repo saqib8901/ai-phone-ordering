@@ -98,36 +98,32 @@ function initMediaStreamServer(server) {
 
                   if (transcript) {
                     if (isFinal) {
+                      // Accumulate ALL final transcripts - don't reset!
                       finalTranscript += (finalTranscript ? ' ' : '') + transcript;
-                      console.log(`[MediaStream] Final transcript: "${finalTranscript}"`);
+                      console.log(`[MediaStream] Final segment: "${transcript}" -> Full: "${finalTranscript}"`);
+
+                      // Update session with running transcript so voice.js has latest
+                      updateTranscript(finalTranscript);
                     } else {
                       transcriptBuffer = transcript;
                       console.log(`[MediaStream] Interim: "${transcript}"`);
                     }
                   }
 
-                  // Speech ended - user stopped talking
+                  // Speech ended - but DON'T complete yet for email spelling!
+                  // User pauses between letters, so we need to keep accumulating
                   if (speechFinal && finalTranscript) {
-                    console.log(`[MediaStream] Speech ended. Full transcript: "${finalTranscript}"`);
-
-                    // Clear any existing timer
-                    if (silenceTimer) clearTimeout(silenceTimer);
-
-                    // Wait a bit for any final words, then complete
-                    silenceTimer = setTimeout(() => {
-                      completeTranscription();
-                    }, 500);
+                    console.log(`[MediaStream] Speech pause detected. Current transcript: "${finalTranscript}"`);
+                    // Just update the transcript, don't complete until stream stops
+                    updateTranscript(finalTranscript);
                   }
                 });
 
                 deepgramConnection.on(LiveTranscriptionEvents.UtteranceEnd, () => {
-                  console.log(`[MediaStream] Utterance end detected`);
+                  console.log(`[MediaStream] Utterance end detected. Current: "${finalTranscript}"`);
+                  // Just update, don't complete - Twilio Gather will complete when user is done
                   if (finalTranscript) {
-                    // Clear any existing timer
-                    if (silenceTimer) clearTimeout(silenceTimer);
-                    silenceTimer = setTimeout(() => {
-                      completeTranscription();
-                    }, 300);
+                    updateTranscript(finalTranscript);
                   }
                 });
 
@@ -185,7 +181,21 @@ function initMediaStreamServer(server) {
       cleanup();
     });
 
-    // Complete the transcription and notify callback
+    // Update transcript in session (called continuously as speech comes in)
+    function updateTranscript(transcript) {
+      if (transcript && onTranscriptComplete) {
+        // Update the stream info with the latest transcript
+        const streamInfo = activeStreams.get(callSid);
+        if (streamInfo) {
+          streamInfo.transcript = transcript;
+        }
+
+        // Call the callback to update session.deepgramEmailTranscript
+        onTranscriptComplete(transcript, callSid);
+      }
+    }
+
+    // Final completion when stream stops (called once when Twilio ends the stream)
     function completeTranscription() {
       if (silenceTimer) {
         clearTimeout(silenceTimer);
@@ -195,7 +205,7 @@ function initMediaStreamServer(server) {
       const transcript = finalTranscript || transcriptBuffer;
 
       if (transcript && onTranscriptComplete) {
-        console.log(`[MediaStream] Completing transcription: "${transcript}"`);
+        console.log(`[MediaStream] Stream ended. Final transcript: "${transcript}"`);
 
         // Update the stream info with the transcript
         const streamInfo = activeStreams.get(callSid);
@@ -204,11 +214,11 @@ function initMediaStreamServer(server) {
           streamInfo.completed = true;
         }
 
-        // Call the callback
+        // Final callback
         onTranscriptComplete(transcript, callSid);
       }
 
-      // Reset buffers
+      // Now reset buffers (stream is done)
       finalTranscript = '';
       transcriptBuffer = '';
     }

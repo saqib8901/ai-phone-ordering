@@ -401,7 +401,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (looksLikeEmail && deepgramResult.length >= 5) {
       console.log(`[Voice] Using Deepgram transcription for email: "${deepgramResult}" (Twilio had: "${twilioResult}")`);
       speech = deepgramResult;
-      MetricsCollector.recordEvent(callSid, 'deepgram_email_used', { deepgram: deepgramResult, twilio: twilioResult });
+      // Log event for debugging (metrics tracking)
+      log({ path: 'deepgram_email_used', deepgram: deepgramResult, twilio: twilioResult });
     } else {
       console.log(`[Voice] Deepgram result not email-like, using Twilio: "${twilioResult}" (Deepgram: "${deepgramResult}")`);
     }
