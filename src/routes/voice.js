@@ -10,7 +10,7 @@ const twilioClient = twilio(
 );
 
 const { getSession, clearSession } = require('../lib/session');
-const { gatherOpts, gatherPhoneOpts, gatherEmailOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
+const { gatherOpts, gatherCPAOpts, gatherPhoneOpts, gatherEmailOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
@@ -394,7 +394,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     MetricsCollector.recordClarification(callSid, 'no_speech');
     callLogger.incrementClarification(callSid);
 
-    const gather = twiml.gather(gatherOpts(session));
+    // Use CPA-optimized gather for CPA agents (longer timeout, no barge-in)
+    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
 
     let reply;
     const lang = session.langKey || 'en';
@@ -694,10 +695,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         }
       }
 
-      // Use email-specific gather when asking for email (phone was just collected or email needs confirmation)
+      // Use email-specific gather when asking for email, otherwise use CPA-optimized gather
       const isAskingForEmail = (flow.collectedData.phone && !flow.collectedData.email) ||
                                flow.collectedData.email_pending_confirmation;
-      const gatherOptions = isAskingForEmail ? gatherEmailOpts(session) : gatherOpts(session);
+      const gatherOptions = isAskingForEmail ? gatherEmailOpts(session) : gatherCPAOpts(session);
       const gather = twiml.gather(gatherOptions);
       await sayWithElevenLabs(gather, fastResponse.reply, { session, callSid });
 
@@ -1148,9 +1149,17 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // Continue conversation - use special phone gather if collecting phone number
+  // Continue conversation - use appropriate gather options
   const isCollectingPhone = convSM.currentSlotBeingCollected === 'phone';
-  const gather = twiml.gather(isCollectingPhone ? gatherPhoneOpts(session) : gatherOpts(session));
+  let gatherOptions;
+  if (isCollectingPhone) {
+    gatherOptions = gatherPhoneOpts(session);
+  } else if (isCPAAgent) {
+    gatherOptions = gatherCPAOpts(session);  // CPA agents use longer timeouts, no barge-in
+  } else {
+    gatherOptions = gatherOpts(session);
+  }
+  const gather = twiml.gather(gatherOptions);
 
   // Check if we just provided informational content and should close the loop
   const wasInformational = /\b(hours?|open|close|located|address|deliver|zone|area|wine|byob|policy|policies|special|recommend|suggest)\b/i.test(reply);

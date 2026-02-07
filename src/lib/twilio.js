@@ -18,7 +18,7 @@ function gatherOpts(session) {
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
-    timeout: 4,
+    timeout: 5,
     language: lang.code,
     speechTimeout: 'auto',
     bargeIn: true,
@@ -26,6 +26,36 @@ function gatherOpts(session) {
     speechModel: 'phone_call',  // Optimized for phone calls, filters background noise
     enhanced: true,              // Use enhanced speech recognition
     profanityFilter: false       // Don't filter profanity (could block valid words)
+  };
+}
+
+/**
+ * Get Twilio gather options optimized for CPA agents
+ * Uses longer timeouts and fixed speech timeout to prevent cutting off users
+ * @param {Object} session - Session object
+ * @returns {Object} Gather options
+ */
+function gatherCPAOpts(session) {
+  const langKey = session?.langKey || DEFAULT_LANG_KEY;
+  const lang = getLanguage(langKey);
+
+  return {
+    input: 'speech',
+    action: '/twilio/assistant',
+    method: 'POST',
+    timeout: 8,                   // Longer overall timeout
+    language: lang.code,
+    speechTimeout: 3,             // Fixed 3-second silence before submitting (not 'auto')
+    bargeIn: false,               // DON'T interrupt - let user finish speaking
+    speechModel: 'phone_call',
+    enhanced: true,
+    profanityFilter: false,
+    // Hints for CPA-specific words and common phrases
+    hints: 'appointment,schedule,book,consultation,taxes,tax,personal,business,' +
+           'yes,no,yeah,correct,that is correct,' +
+           'my name is,this is,first time,returning,google,referral,friend,' +
+           'monday,tuesday,wednesday,thursday,friday,morning,afternoon,' +
+           '10,11,12,1,2,3,4,5,am,pm'
   };
 }
 
@@ -160,6 +190,7 @@ async function sayWithElevenLabs(target, text, opts = {}) {
 
 module.exports = {
   gatherOpts,
+  gatherCPAOpts,
   gatherPhoneOpts,
   gatherEmailOpts,
   saySSML,
