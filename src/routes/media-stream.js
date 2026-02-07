@@ -18,8 +18,19 @@ function initMediaStreamServer(server) {
 
   console.log('[MediaStream] WebSocket server initialized on /media-stream');
 
+  // Log upgrade attempts (before handshake completes)
+  server.on('upgrade', (request, socket, head) => {
+    const url = request.url;
+    console.log(`[MediaStream] Upgrade request received for path: ${url}, headers: ${JSON.stringify(request.headers)}`);
+  });
+
+  // Log WebSocket server errors
+  wss.on('error', (error) => {
+    console.error('[MediaStream] WebSocket server error:', error);
+  });
+
   wss.on('connection', (ws, req) => {
-    console.log('[MediaStream] New WebSocket connection');
+    console.log(`[MediaStream] New WebSocket connection from ${req.socket.remoteAddress}`);
 
     let callSid = null;
     let streamSid = null;
