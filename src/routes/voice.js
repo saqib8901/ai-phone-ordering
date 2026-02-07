@@ -391,6 +391,42 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
+  // Clean up common speech recognition errors for CPA agents
+  if (speech && isCPAAgent) {
+    const originalSpeech = speech;
+
+    // Fix common STT misrecognitions
+    speech = speech
+      // Referral sources - common mishearings
+      .replace(/\b(tick\s*tock|tic\s*toc|tik\s*tok|tick\s*talk)\b/gi, 'tiktok')
+      .replace(/\b(insta\s*gram|instagram)\b/gi, 'instagram')
+      .replace(/\b(face\s*book)\b/gi, 'facebook')
+      .replace(/\b(you\s*tube)\b/gi, 'youtube')
+
+      // Affirmative responses - normalize variations
+      .replace(/^(uh\s*huh|mm\s*hmm|mhm|aha)$/gi, 'yes')
+      .replace(/^(yea|yah|ya|yeh)$/gi, 'yeah')
+      .replace(/^(nah|nuh\s*uh)$/gi, 'no')
+
+      // Tax related
+      .replace(/\b(personal\s+and\s+business|both\s+personal\s+and\s+business)\b/gi, 'both')
+      .replace(/\b(person\s*al)\b/gi, 'personal')
+      .replace(/\b(biz\s*ness|busines)\b/gi, 'business')
+
+      // Common word fixes
+      .replace(/\b(a\s*point\s*ment)\b/gi, 'appointment')
+      .replace(/\b(consul\s*tation)\b/gi, 'consultation')
+      .replace(/\b(sched\s*ule)\b/gi, 'schedule')
+
+      // First time / returning
+      .replace(/\b(1st\s*time|first\s*time)\b/gi, 'first time')
+      .replace(/\b(re\s*turn\s*ing|returned)\b/gi, 'returning');
+
+    if (speech !== originalSpeech) {
+      console.log(`[Voice] STT cleanup: "${originalSpeech}" -> "${speech}"`);
+    }
+  }
+
   // No speech detected
   if (!speech) {
     session.clarificationAttempts = (session.clarificationAttempts || 0) + 1;

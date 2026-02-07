@@ -39,6 +39,70 @@ function gatherCPAOpts(session) {
   const langKey = session?.langKey || DEFAULT_LANG_KEY;
   const lang = getLanguage(langKey);
 
+  // Comprehensive hints for better speech recognition
+  // Twilio uses these to bias the STT towards expected words
+  const hints = [
+    // Affirmative responses (many variations)
+    'yes', 'yeah', 'yep', 'yup', 'uh huh', 'mm hmm', 'sure', 'okay', 'ok',
+    'correct', 'right', 'that is correct', 'that is right', 'thats right',
+    'sounds good', 'perfect', 'great', 'absolutely', 'definitely', 'of course',
+
+    // Negative responses
+    'no', 'nope', 'nah', 'not really', 'no thanks', 'wrong', 'incorrect',
+    'thats not right', 'thats wrong', 'not correct',
+
+    // Appointment related
+    'appointment', 'schedule', 'book', 'booking', 'consultation', 'meeting',
+    'available', 'availability', 'open', 'slot', 'time slot',
+
+    // Tax/CPA specific
+    'taxes', 'tax', 'personal', 'business', 'both', 'personal taxes',
+    'business taxes', 'personal and business', 'filing', 'file', 'return',
+    'tax return', 'accountant', 'CPA', 'accounting',
+
+    // Days of week
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+    'this monday', 'next monday', 'this week', 'next week',
+
+    // Times
+    'morning', 'afternoon', 'evening', 'today', 'tomorrow',
+    'ten', 'eleven', 'twelve', 'one', 'two', 'three', 'four', 'five',
+    'ten am', 'eleven am', 'ten oclock', 'eleven oclock',
+    'one pm', 'two pm', 'three pm', 'four pm', 'five pm',
+    '10', '11', '12', '1', '2', '3', '4', '5', 'am', 'pm', 'oclock',
+
+    // New vs returning client
+    'first time', 'new', 'new client', 'returning', 'returning client',
+    'been here before', 'came before', 'used you before', 'ive been here',
+
+    // Referral sources (expanded - common issue area)
+    'google', 'google search', 'googled', 'searched online',
+    'tiktok', 'tick tock', 'tik tok', 'instagram', 'insta', 'facebook', 'fb',
+    'youtube', 'twitter', 'social media', 'online',
+    'friend', 'family', 'referral', 'referred', 'someone referred me',
+    'word of mouth', 'recommendation', 'coworker', 'colleague',
+    'yelp', 'drove by', 'saw the sign', 'advertisement', 'ad', 'flyer',
+
+    // Common phrases
+    'my name is', 'this is', 'im calling', 'i would like', 'i want to',
+    'can i', 'could i', 'may i', 'id like to', 'i need to',
+    'thank you', 'thanks', 'please', 'sorry', 'excuse me',
+
+    // Email related (for when asking about email)
+    'email', 'e mail', 'at', 'dot', 'gmail', 'yahoo', 'outlook', 'hotmail',
+
+    // Phone number words
+    'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+
+    // Common names (helps with name recognition)
+    'john', 'james', 'michael', 'david', 'robert', 'william', 'richard',
+    'mary', 'jennifer', 'linda', 'elizabeth', 'susan', 'jessica', 'sarah',
+    'ahmed', 'mohammad', 'ali', 'omar', 'hassan', 'fatima', 'aisha',
+
+    // Filler words (so they dont get misrecognized as something else)
+    'um', 'uh', 'like', 'so', 'well', 'actually', 'basically'
+  ];
+
   return {
     input: 'speech',
     action: '/twilio/assistant',
@@ -50,12 +114,7 @@ function gatherCPAOpts(session) {
     speechModel: 'phone_call',
     enhanced: true,
     profanityFilter: false,
-    // Hints for CPA-specific words and common phrases
-    hints: 'appointment,schedule,book,consultation,taxes,tax,personal,business,' +
-           'yes,no,yeah,correct,that is correct,' +
-           'my name is,this is,first time,returning,google,referral,friend,' +
-           'monday,tuesday,wednesday,thursday,friday,morning,afternoon,' +
-           '10,11,12,1,2,3,4,5,am,pm'
+    hints: hints.join(',')
   };
 }
 
