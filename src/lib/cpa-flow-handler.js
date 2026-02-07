@@ -30,23 +30,24 @@ function normalizeEmail(rawEmail) {
 
   // Step 0: Clean up STT-inserted punctuation from spelled letters
   // STT often adds periods/commas when user spells: "s, a Q. I b. S." -> "saqibs"
+  //
+  // Key insight: STT artifacts have SPACES around them, legitimate periods (gmail.com) don't
 
   // Remove all commas (almost never valid in email, always STT artifact)
   normalized = normalized.replace(/,/g, ' ');
 
-  // Remove periods that appear after single characters (STT artifact pattern)
-  // "Q." "b." "S." -> remove the period, but preserve ".com" ".net"
-  normalized = normalized.replace(/\b([a-z0-9])\.(?=\s|[a-z0-9]|$)/gi, '$1 ');
+  // Remove periods that are followed by whitespace (STT artifact pattern)
+  // "Q. I" "b. S" "s. 8" -> "Q I" "b S" "s 8"
+  // But preserve "gmail.com" (period with no following space)
+  normalized = normalized.replace(/\.(\s+)/gi, '$1');
 
-  // Remove trailing periods before "at" or end
-  normalized = normalized.replace(/\.+\s*(?=at\b|@|$)/gi, ' ');
+  // Remove trailing periods at end
+  normalized = normalized.replace(/\.+$/g, '');
 
-  // Remove periods between single characters with optional spaces
-  let prevClean = '';
-  while (prevClean !== normalized) {
-    prevClean = normalized;
-    normalized = normalized.replace(/([a-z0-9])\s*\.\s*([a-z0-9])/gi, '$1 $2');
-  }
+  // Remove periods between characters where there's a space on either side
+  // "a. b" -> "a b" but NOT "a.b" (preserves gmail.com)
+  normalized = normalized.replace(/([a-z0-9])\s+\.\s*([a-z0-9])/gi, '$1 $2');
+  normalized = normalized.replace(/([a-z0-9])\s*\.\s+([a-z0-9])/gi, '$1 $2');
 
   // Normalize multiple spaces
   normalized = normalized.replace(/\s+/g, ' ').trim();

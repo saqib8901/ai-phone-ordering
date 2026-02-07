@@ -689,34 +689,28 @@ function getCPAFastResponse(speech, session) {
       .replace(/\bhot\s*mail\b/gi, 'hotmail')
       .replace(/\bi\s*cloud\b/gi, 'icloud');
 
-    // Step 1.5: Aggressive cleanup for STT-inserted punctuation when spelling email
+    // Step 1.5: Cleanup STT-inserted punctuation when spelling email
     // STT often inserts periods/commas when user spells: "s, a  Q.  I b.  S.  H a m s.  8" -> "saqibshams8"
     //
-    // Key insight: When someone spells an email letter-by-letter, the ONLY valid periods are:
-    // 1. In domain: ".com", ".net", etc. (already handled by Step 1 as "dot com")
-    // 2. In username like "john.doe" (rare when spelling, user would say "dot")
-    //
-    // So we aggressively remove periods that look like STT artifacts (after single chars)
+    // Key insight: STT artifacts have SPACES around them, legitimate periods (gmail.com) don't
+    // - STT artifact: "Q.  I" or "b.  S" (period followed by space)
+    // - Legitimate: "gmail.com" (no space around period)
 
     // First, remove all commas (almost never valid in email, always STT artifact)
     normalizedEmail = normalizedEmail.replace(/,/g, ' ');
 
-    // Remove periods that appear after single characters (STT artifact pattern)
-    // "Q." "b." "S." "s." -> remove the period
-    // But preserve ".com" ".net" etc.
-    // Pattern: single char followed by period followed by space or another char
-    normalizedEmail = normalizedEmail.replace(/\b([a-z0-9])\.(?=\s|[a-z0-9]|$)/gi, '$1 ');
+    // Remove periods that are followed by whitespace (STT artifact pattern)
+    // "Q. I" "b. S" "s. 8" -> "Q I" "b S" "s 8"
+    // But preserve "gmail.com" (period with no following space)
+    normalizedEmail = normalizedEmail.replace(/\.(\s+)/gi, '$1');
 
-    // Remove trailing periods before "at" or end (like "....at gmail")
-    normalizedEmail = normalizedEmail.replace(/\.+\s*(?=at\b|@|$)/gi, ' ');
+    // Remove trailing periods at end
+    normalizedEmail = normalizedEmail.replace(/\.+$/g, '');
 
-    // Remove periods between single characters with optional spaces
-    // "a.b" or "a. b" or "a .b" -> "a b"
-    let prevEmail = '';
-    while (prevEmail !== normalizedEmail) {
-      prevEmail = normalizedEmail;
-      normalizedEmail = normalizedEmail.replace(/([a-z0-9])\s*\.\s*([a-z0-9])/gi, '$1 $2');
-    }
+    // Remove periods between characters where there's a space on either side
+    // "a. b" -> "a b" but NOT "a.b" (preserves gmail.com)
+    normalizedEmail = normalizedEmail.replace(/([a-z0-9])\s+\.\s*([a-z0-9])/gi, '$1 $2');
+    normalizedEmail = normalizedEmail.replace(/([a-z0-9])\s*\.\s+([a-z0-9])/gi, '$1 $2');
 
     // Normalize multiple spaces to single space
     normalizedEmail = normalizedEmail.replace(/\s+/g, ' ').trim();
