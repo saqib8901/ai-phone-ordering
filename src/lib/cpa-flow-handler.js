@@ -632,21 +632,25 @@ async function bookAppointment(session, callSid) {
             console.log(`[CPA Flow] callLogger transcript count: ${callLoggerMsgCount}`);
 
             // Use the source with more messages (callLogger usually has complete transcript)
+            // Deep clone to prevent reference issues
             if (callLoggerMsgCount >= sessionMsgCount && callLoggerMsgCount > 0) {
-              transcript = callData.transcript;
-              console.log(`[CPA Flow] Using callLogger transcript (${transcript.length} messages)`);
+              transcript = JSON.parse(JSON.stringify(callData.transcript));
+              console.log(`[CPA Flow] Using callLogger transcript (${transcript.length} messages, deep cloned)`);
             } else if (sessionMsgCount > 0) {
-              transcript = session.messages;
-              console.log(`[CPA Flow] Using session.messages (${transcript.length} messages)`);
+              transcript = JSON.parse(JSON.stringify(session.messages));
+              console.log(`[CPA Flow] Using session.messages (${transcript.length} messages, deep cloned)`);
             }
 
-            // Debug: Log first 3 messages to see structure
+            // Debug: Log first 3 messages to see structure with full content details
             if (transcript.length > 0) {
-              console.log(`[CPA Flow] Transcript preview:`);
+              console.log(`[CPA Flow] Transcript preview (${transcript.length} total messages):`);
               transcript.slice(0, 3).forEach((msg, i) => {
-                const preview = msg.content ? msg.content.substring(0, 60) : '(no content)';
-                console.log(`[CPA Flow]   [${i}] ${msg.role}: "${preview}..."`);
+                console.log(`[CPA Flow]   [${i}] role="${msg.role}", contentType=${typeof msg.content}, contentLength=${msg.content?.length}`);
+                const preview = msg.content ? msg.content.substring(0, 100) : '(no content)';
+                console.log(`[CPA Flow]   [${i}] content: "${preview}${msg.content?.length > 100 ? '...' : ''}"`);
               });
+            } else {
+              console.log(`[CPA Flow] WARNING: No transcript messages available!`);
             }
 
             // Debug: Log intake answers

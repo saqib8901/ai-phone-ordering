@@ -430,11 +430,23 @@ class GoHighLevelClient extends BaseCRMClient {
       // Add transcript if available
       if (transcript && transcript.length > 0) {
         notesContent += '\n─── Call Transcript ───\n\n';
+
+        // Debug: Log raw message structure for first message
+        const firstMsg = transcript[0];
+        console.log(`[GHL] First message raw structure:`, JSON.stringify({
+          hasRole: !!firstMsg?.role,
+          role: firstMsg?.role,
+          hasContent: !!firstMsg?.content,
+          contentType: typeof firstMsg?.content,
+          contentLength: firstMsg?.content?.length,
+          contentFirst100: firstMsg?.content?.substring?.(0, 100)
+        }));
+
         // Format transcript - each message on its own line
         // Filter out messages with no content and sanitize for GHL
         const formattedTranscript = transcript
           .filter(msg => msg && msg.content && typeof msg.content === 'string' && msg.content.trim().length > 0)
-          .map(msg => {
+          .map((msg, idx) => {
             const role = msg.role === 'assistant' ? 'AI' : 'Caller';
             // Sanitize content: remove control characters and normalize whitespace
             const cleanContent = msg.content
@@ -442,12 +454,20 @@ class GoHighLevelClient extends BaseCRMClient {
               .replace(/\r\n/g, '\n')  // Normalize line endings
               .replace(/\r/g, '\n')
               .trim();
+
+            // Debug: Log if cleaning changed the content significantly
+            if (cleanContent.length !== msg.content.trim().length) {
+              console.log(`[GHL] Message ${idx} content changed: ${msg.content.length} -> ${cleanContent.length} chars`);
+            }
+
             return `${role}: ${cleanContent}`;
           })
           .join('\n\n');
 
         console.log(`[GHL] Formatted transcript: ${transcript.length} raw messages -> ${formattedTranscript.split('\n\n').length} formatted`);
         console.log(`[GHL] Formatted transcript length: ${formattedTranscript.length} chars`);
+        // Log first 200 chars of formatted transcript for debugging
+        console.log(`[GHL] Formatted transcript start: "${formattedTranscript.substring(0, 200)}"`);
 
         // GHL notes have a character limit, truncate if needed (keep under 4000 chars)
         const maxLength = 3500;
@@ -500,9 +520,12 @@ class GoHighLevelClient extends BaseCRMClient {
 
       // IMPORTANT: GHL appointment creation doesn't reliably save notes field
       // Add notes as a contact note instead (this API is known to work)
-      if (notesContent && contact.contactId) {
+      // Note: contact may have 'contactId' or 'id' depending on how it was passed
+      const contactIdForNotes = contact.contactId || contact.id;
+      if (notesContent && contactIdForNotes) {
         try {
           console.log(`[GHL] Adding appointment details as contact note (notes field unreliable in appointments)`);
+          console.log(`[GHL] Contact ID for notes: ${contactIdForNotes}`);
 
           // Prepend appointment reference to notes
           const contactNoteContent = `📅 Appointment Booked: ${serviceType}\n` +
@@ -510,7 +533,7 @@ class GoHighLevelClient extends BaseCRMClient {
             `🆔 Appointment ID: ${appointmentId}\n\n` +
             notesContent;
 
-          await this.axios.post(`/contacts/${contact.contactId}/notes`, {
+          await this.axios.post(`/contacts/${contactIdForNotes}/notes`, {
             body: contactNoteContent,
             userId: this.locationId
           });
