@@ -821,7 +821,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         startElement.stream({
           name: 'deepgram-email',
           url: `${wsUrl}/media-stream`,
-          track: 'inbound_track'  // Only caller's audio
+          track: 'inbound'  // Only caller's audio (valid values: inbound, outbound, both)
         });
 
         session.deepgramStreamActive = true;
