@@ -554,16 +554,13 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Helper to format email for natural phone confirmation
-  // Uses SIMPLIFIED chunk-based spelling (not every letter with phonetic)
+  // ONLY spells out numbers - letters and domain are said naturally
   const formatEmailForConfirmation = (email) => {
     const [username, domain] = email.split('@');
-    if (!domain) return email;
+    if (!domain) return { fullEmail: email, hasNumbers: false, numberSpelling: null };
 
     const [domainName, ...tldParts] = domain.split('.');
     const tld = tldParts.join('.');
-
-    // Common domains we can say naturally
-    const naturalDomains = ['gmail', 'yahoo', 'outlook', 'hotmail', 'icloud', 'aol', 'msn', 'live'];
 
     // Number words for clarity
     const numberWords = {
@@ -571,65 +568,49 @@ function getCPAFastResponse(speech, session) {
       '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine'
     };
 
-    // Split username into chunks (letters vs numbers vs special chars)
-    // e.g., "john42" -> "john, 42" -> "john, four two"
-    const formatUsernameChunks = (str) => {
-      const chunks = [];
-      let currentChunk = '';
-      let currentType = null; // 'letter', 'number', 'special'
-
-      for (const char of str.toLowerCase()) {
-        let charType;
-        if (/[a-z]/.test(char)) charType = 'letter';
-        else if (/[0-9]/.test(char)) charType = 'number';
-        else charType = 'special';
-
-        if (currentType && charType !== currentType) {
-          // Flush current chunk
-          if (currentType === 'number') {
-            // Convert numbers to words
-            chunks.push(currentChunk.split('').map(d => numberWords[d]).join(' '));
-          } else if (currentType === 'special') {
-            chunks.push(currentChunk === '.' ? 'dot' : currentChunk === '-' ? 'dash' : currentChunk === '_' ? 'underscore' : currentChunk);
-          } else {
-            chunks.push(currentChunk);
-          }
-          currentChunk = char;
-        } else {
-          currentChunk += char;
-        }
-        currentType = charType;
-      }
-
-      // Flush last chunk
-      if (currentChunk) {
-        if (currentType === 'number') {
-          chunks.push(currentChunk.split('').map(d => numberWords[d]).join(' '));
-        } else if (currentType === 'special') {
-          chunks.push(currentChunk === '.' ? 'dot' : currentChunk === '-' ? 'dash' : currentChunk === '_' ? 'underscore' : currentChunk);
-        } else {
-          chunks.push(currentChunk);
-        }
-      }
-
-      return chunks.join(', ');
-    };
-
-    // Format domain naturally
-    const domainPart = naturalDomains.includes(domainName.toLowerCase())
-      ? domainName
-      : domainName;
-
     // Common TLDs
     const tldMap = { 'com': 'dot com', 'net': 'dot net', 'org': 'dot org', 'edu': 'dot edu', 'gov': 'dot gov' };
     const tldPart = tldMap[tld] || `dot ${tld}`;
 
-    // Return format for clear confirmation
-    // e.g., "john42@gmail.com" -> "john, four two, at gmail dot com"
-    return {
-      fullEmail: `${username} at ${domainPart} ${tldPart}`,
-      chunked: `${formatUsernameChunks(username)}, at ${domainPart}, ${tldPart}`
-    };
+    // Full email said naturally: "john42 at gmail dot com"
+    const fullEmail = `${username} at ${domainName} ${tldPart}`;
+
+    // Check if username has numbers
+    const hasNumbers = /[0-9]/.test(username);
+
+    // If has numbers, create spelling for ONLY the numbers
+    // e.g., "john42" -> "john, four two"
+    let numberSpelling = null;
+    if (hasNumbers) {
+      // Replace each number with its word, keeping letters as-is
+      const parts = [];
+      let currentLetters = '';
+      let currentNumbers = '';
+
+      for (const char of username.toLowerCase()) {
+        if (/[0-9]/.test(char)) {
+          if (currentLetters) {
+            parts.push(currentLetters);
+            currentLetters = '';
+          }
+          currentNumbers += char;
+        } else {
+          if (currentNumbers) {
+            // Spell out the numbers
+            parts.push(currentNumbers.split('').map(d => numberWords[d]).join(' '));
+            currentNumbers = '';
+          }
+          currentLetters += char;
+        }
+      }
+      // Flush remaining
+      if (currentLetters) parts.push(currentLetters);
+      if (currentNumbers) parts.push(currentNumbers.split('').map(d => numberWords[d]).join(' '));
+
+      numberSpelling = parts.join(', ');
+    }
+
+    return { fullEmail, hasNumbers, numberSpelling };
   };
 
   // Handle username-only correction (user said the domain was correct, only username is wrong)
@@ -645,8 +626,13 @@ function getCPAFastResponse(speech, session) {
       const fullEmail = `${username}@${previousDomain}`;
       const confirmation = formatEmailForConfirmation(fullEmail);
 
+      // Only add number spelling if there are numbers
+      const reply = confirmation.hasNumbers
+        ? `Got it. So the email is ${confirmation.fullEmail} - that's ${confirmation.numberSpelling}. Is that correct?`
+        : `Got it. So the email is ${confirmation.fullEmail}. Is that correct?`;
+
       return {
-        reply: `Got it. So the email is ${confirmation.fullEmail}. Is that correct?`,
+        reply,
         mode: "general",
         intent: "appointment",
         collected_data: { email: fullEmail, email_pending_confirmation: true, email_username_only: false }
@@ -671,8 +657,13 @@ function getCPAFastResponse(speech, session) {
       const fullEmail = `${collectedData.email_username}@${domain}`;
       const confirmation = formatEmailForConfirmation(fullEmail);
 
+      // Only add number spelling if there are numbers
+      const reply = confirmation.hasNumbers
+        ? `Got it. So the email is ${confirmation.fullEmail} - that's ${confirmation.numberSpelling}. Is that correct?`
+        : `Got it. So the email is ${confirmation.fullEmail}. Is that correct?`;
+
       return {
-        reply: `Got it. So the email is ${confirmation.fullEmail}. Is that correct?`,
+        reply,
         mode: "general",
         intent: "appointment",
         collected_data: { email: fullEmail, email_pending_confirmation: true, email_domain_only: false, email_username: null }
@@ -818,10 +809,18 @@ function getCPAFastResponse(speech, session) {
       const email = emailMatch[1].toLowerCase();
       const confirmation = formatEmailForConfirmation(email);
 
-      // Say email in chunks (simpler than spelling every letter)
-      // e.g., "john42 at gmail dot com - that's john, four two, at gmail, dot com"
+      // Only spell out if there are numbers in the username
+      // e.g., "john@gmail.com" -> "So that's john at gmail dot com. Is that correct?"
+      // e.g., "john42@gmail.com" -> "So that's john42 at gmail dot com - that's john, four two. Is that correct?"
+      let reply;
+      if (confirmation.hasNumbers) {
+        reply = `So that's ${confirmation.fullEmail} - that's ${confirmation.numberSpelling}. Is that correct?`;
+      } else {
+        reply = `So that's ${confirmation.fullEmail}. Is that correct?`;
+      }
+
       return {
-        reply: `So that's ${confirmation.fullEmail}. That's ${confirmation.chunked}. Is that correct?`,
+        reply,
         mode: "general",
         intent: "appointment",
         collected_data: { email: email, email_pending_confirmation: true }
