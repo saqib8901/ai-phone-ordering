@@ -866,6 +866,16 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const isInformational = /\b(hours?|open|close|located|address|deliver|zone|area|wine|byob|policy|policies)\b/i.test(cached.reply);
 
     let finalReply = cached.reply;
+
+    // Add volume guidance if we've had multiple low confidence attempts
+    if (session.lowConfidenceAttempts >= 4) {
+      finalReply = "I'm still having trouble hearing you clearly. Could you speak a bit closer to the phone or louder? " + finalReply;
+      session.addVolumeGuidance = false;
+    } else if (session.addVolumeGuidance) {
+      finalReply = "I'm having a little trouble hearing you clearly. " + finalReply;
+      session.addVolumeGuidance = false;
+    }
+
     if (isInformational && !cached.reply.includes('?')) {
       // Initialize conversationContext if not present
       session.conversationContext = session.conversationContext || {
@@ -1351,6 +1361,17 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Check if we just provided informational content and should close the loop
   const wasInformational = /\b(hours?|open|close|located|address|deliver|zone|area|wine|byob|policy|policies|special|recommend|suggest)\b/i.test(reply);
   let finalReply = reply;
+
+  // Add volume guidance if we've had multiple low confidence attempts
+  if (session.lowConfidenceAttempts >= 4) {
+    // After 4 attempts, offer alternatives
+    finalReply = "I'm still having trouble hearing you clearly. Could you speak a bit closer to the phone or louder? " + finalReply;
+    session.addVolumeGuidance = false;
+  } else if (session.addVolumeGuidance) {
+    // After 2 attempts, suggest speaking up
+    finalReply = "I'm having a little trouble hearing you clearly. " + finalReply;
+    session.addVolumeGuidance = false;
+  }
 
   // Initialize conversationContext if not present
   session.conversationContext = session.conversationContext || {
