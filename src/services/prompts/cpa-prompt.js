@@ -364,13 +364,17 @@ function getCPAFastResponse(speech, session) {
   const shouldAskQ2 = step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type;
   const shouldAskQ3 = step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source;
   console.log(`[CPA Fast] Intake Q check - Q1: ${shouldAskQ1}, Q2: ${shouldAskQ2}, Q3: ${shouldAskQ3}`);
+  // Detailed Q1 breakdown when it should be true but might not be
+  if (collectedData.preferred_time && !shouldAskQ1) {
+    console.log(`[CPA Fast] Q1 DEBUG - step=${step} (need collect_info), is_new_client=${collectedData.is_new_client} (need undefined)`);
+  }
 
   // Question 1: Is this your first time filing with us?
   if (shouldAskQ1) {
     // Yes responses
     if (/^(yes|yeah|yep|first time|new|never)\b/i.test(lower)) {
       return {
-        reply: "Welcome! Do you have business taxes, personal taxes, or both?",
+        reply: "Welcome! What is the reason for your call?",
         mode: "general",
         intent: "appointment",
         collected_data: { is_new_client: true }
@@ -379,7 +383,7 @@ function getCPAFastResponse(speech, session) {
     // No responses (returning client)
     if (/^(no|nope|returning|been here|filed before|worked with you)\b/i.test(lower)) {
       return {
-        reply: "Great to have you back! Do you have business taxes, personal taxes, or both?",
+        reply: "Great to have you back! What is the reason for your call?",
         mode: "general",
         intent: "appointment",
         collected_data: { is_new_client: false }
@@ -389,7 +393,7 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
-  // Question 2: Do you have business, personal taxes, or both?
+  // Question 2: What is the reason for your call?
   if (shouldAskQ2) {
     // Helper to store exact response (summarized if too long)
     const storeExactResponse = (response, maxLen = 50) => {

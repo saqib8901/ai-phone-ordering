@@ -512,7 +512,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         } else if (data.tax_type && !data.referral_source) {
           reply = "I'm still here. How did you hear about us?";
         } else if (data.is_new_client !== undefined && !data.tax_type) {
-          reply = "I'm still here. Do you have business taxes, personal taxes, or both?";
+          reply = "I'm still here. What is the reason for your call?";
         } else if (data.preferred_time && data.is_new_client === undefined) {
           reply = "I'm still here. Is this your first time filing with us?";
         } else if (flow.earliestSlot && !data.preferred_time) {
