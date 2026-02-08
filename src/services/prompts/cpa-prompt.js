@@ -562,13 +562,14 @@ function getCPAFastResponse(speech, session) {
     const [domainName, ...tldParts] = domain.split('.');
     const tld = tldParts.join('.');
 
-    // Phonetic letter names - how to SAY each letter so TTS reads them clearly
+    // Letter pronunciations for TTS - use capital letters directly
+    // Changed 'ay' to 'A' because ElevenLabs was pronouncing 'ay' as 'I'
     const letterNames = {
-      'a': 'ay', 'b': 'bee', 'c': 'see', 'd': 'dee', 'e': 'ee',
-      'f': 'eff', 'g': 'jee', 'h': 'aitch', 'i': 'eye', 'j': 'jay',
-      'k': 'kay', 'l': 'ell', 'm': 'em', 'n': 'en', 'o': 'oh',
-      'p': 'pee', 'q': 'cue', 'r': 'ar', 's': 'ess', 't': 'tee',
-      'u': 'you', 'v': 'vee', 'w': 'double-you', 'x': 'ex', 'y': 'why', 'z': 'zee'
+      'a': 'A', 'b': 'B', 'c': 'C', 'd': 'D', 'e': 'E',
+      'f': 'F', 'g': 'G', 'h': 'H', 'i': 'I', 'j': 'J',
+      'k': 'K', 'l': 'L', 'm': 'M', 'n': 'N', 'o': 'O',
+      'p': 'P', 'q': 'Q', 'r': 'R', 's': 'S', 't': 'T',
+      'u': 'U', 'v': 'V', 'w': 'W', 'x': 'X', 'y': 'Y', 'z': 'Z'
     };
 
     // Number words for clarity
