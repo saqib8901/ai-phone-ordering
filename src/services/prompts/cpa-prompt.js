@@ -1124,15 +1124,24 @@ function getCPAFastResponse(speech, session) {
       const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
       const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
-      console.log(`[CPA Fast] User asked for earliest - offering ${dateStr} at ${timeStr}`);
+      console.log(`[CPA Fast] User asked for earliest - offering ${dateStr} at ${timeStr} (pending confirmation)`);
 
+      // IMPORTANT: Use pending_slot instead of preferred_time
+      // This prevents Q1 handler from matching "Yes" as a Q1 answer
+      // preferred_time is only set when user CONFIRMS the slot
       return {
         reply: `The earliest available appointment is ${dateStr} at ${timeStr}. Does that work for you?`,
         mode: "general",
         intent: "appointment",
         collected_data: {
-          preferred_date: slot.date || null,
-          preferred_time: isoDateTime
+          pending_slot: {
+            date: slot.date,
+            time: slot.time,
+            startTime: slot.startTime,
+            isoDateTime: isoDateTime,
+            dateStr: dateStr,
+            timeStr: timeStr
+          }
         }
       };
     }
@@ -1158,29 +1167,52 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // Yes to offered slot - use the slot already stored in collectedData (from previous offer)
-    // or fall back to earliest slot
+    // Yes to offered slot - FIRST check for pending_slot (user confirming an offered slot)
+    // This MUST come before any Q1 handling to prevent "Yes" being matched as Q1 answer
     if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower)) {
-      // If we already have a preferred time from a previous offer, use it
-      if (collectedData.preferred_time) {
-        return {
-          reply: "Great! Just a few quick questions. Is this your first time filing with us?",
-          mode: "general",
-          intent: "appointment",
-          collected_data: {} // Keep existing preferred_time
-        };
-      }
-
-      // Otherwise use earliest slot
-      if (flow.earliestSlot) {
-        const slot = flow.earliestSlot;
+      // CRITICAL: Check pending_slot FIRST - user confirming an offered slot
+      // This prevents the Q1 handler from matching "Yes" as "yes I'm a new client"
+      if (collectedData.pending_slot && !collectedData.preferred_time) {
+        const slot = collectedData.pending_slot;
+        console.log(`[CPA Fast] User confirmed pending slot: ${slot.dateStr} at ${slot.timeStr}`);
         return {
           reply: "Great! Just a few quick questions. Is this your first time filing with us?",
           mode: "general",
           intent: "appointment",
           collected_data: {
             preferred_date: slot.date || null,
-            preferred_time: buildSlotISODateTime(slot)
+            preferred_time: slot.isoDateTime || buildSlotISODateTime(slot),
+            pending_slot: null  // Clear the pending slot - it's now confirmed
+          }
+        };
+      }
+
+      // If we already have a preferred time (slot already confirmed), Q1 was already asked
+      // This means "Yes" is answering Q1 - let Q1 handler below process it
+      if (collectedData.preferred_time) {
+        // Let the Q1 handler below process this
+        // Don't return here - fall through to Q1 handling
+      } else if (flow.earliestSlot) {
+        // No pending_slot and no preferred_time - offer earliest and set as pending
+        const slot = flow.earliestSlot;
+        const date = parseSlotDate(slot);
+        const isoDateTime = buildSlotISODateTime(slot);
+        const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+        return {
+          reply: `The earliest available appointment is ${dateStr} at ${timeStr}. Does that work for you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            pending_slot: {
+              date: slot.date,
+              time: slot.time,
+              startTime: slot.startTime,
+              isoDateTime: isoDateTime,
+              dateStr: dateStr,
+              timeStr: timeStr
+            }
           }
         };
       }
@@ -1459,20 +1491,30 @@ function getCPAFastResponse(speech, session) {
         const matchingSlot = matchingSlots[0]; // Take first match
 
         if (matchingSlot) {
-          // Found a matching slot - offer it
+          // Found a matching slot - offer it with pending_slot pattern
           const dateForDisplay = parseSlotDate(matchingSlot);
           const isoDateTime = buildSlotISODateTime(matchingSlot);
 
           const dateStr = dateForDisplay.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
           const timeStr = dateForDisplay.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 
+          console.log(`[CPA Fast] Offering matched slot: ${dateStr} at ${timeStr} (pending confirmation)`);
+
+          // IMPORTANT: Use pending_slot, NOT preferred_time
+          // preferred_time is only set when user CONFIRMS the slot
           return {
             reply: `I have an opening on ${dateStr} at ${timeStr}. Would that work for you?`,
             mode: "general",
             intent: "appointment",
             collected_data: {
-              preferred_date: matchingSlot.date || null,
-              preferred_time: isoDateTime
+              pending_slot: {
+                date: matchingSlot.date,
+                time: matchingSlot.time,
+                startTime: matchingSlot.startTime,
+                isoDateTime: isoDateTime,
+                dateStr: dateStr,
+                timeStr: timeStr
+              }
             }
           };
         } else {
@@ -1544,14 +1586,22 @@ function getCPAFastResponse(speech, session) {
               noAvailMsg = `I'm sorry, we don't have availability then. The next opening is ${dateStr} at ${timeStr}. Would that work?`;
             }
 
-            // Save the suggested slot so "yes" uses it
+            // Save as pending_slot so "yes" confirmation works properly
+            console.log(`[CPA Fast] Offering alternative slot: ${dateStr} at ${timeStr} (pending confirmation)`);
+
             return {
               reply: noAvailMsg,
               mode: "general",
               intent: "appointment",
               collected_data: {
-                preferred_date: slot.date || null,
-                preferred_time: isoDateTime
+                pending_slot: {
+                  date: slot.date,
+                  time: slot.time,
+                  startTime: slot.startTime,
+                  isoDateTime: isoDateTime,
+                  dateStr: dateStr,
+                  timeStr: timeStr
+                }
               }
             };
           }

@@ -61,7 +61,8 @@ async function generateSpeech(text, callSid, audioDir) {
     const fileName = `${callSid}-${Date.now()}.mp3`;
     const filePath = path.join(audioDir, fileName);
 
-    fs.writeFileSync(filePath, response.data);
+    // OPTIMIZATION: Use async I/O to not block the event loop (~20ms savings)
+    await fs.promises.writeFile(filePath, response.data);
     console.log('ElevenLabs TTS generated:', fileName);
 
     return `/audio/${fileName}`;

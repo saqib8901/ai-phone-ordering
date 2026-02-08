@@ -243,6 +243,7 @@ async function checkCalendarAvailability(session) {
 
       flow.availableSlots = filteredSlots;
       flow.availabilityChecked = true;
+      flow.slotsLoaded = true;  // Flag for lazy-load optimization
 
       console.log(`[CPA Flow] After filtering: ${filteredSlots.length} slots within business hours`);
 
@@ -256,10 +257,12 @@ async function checkCalendarAvailability(session) {
     } else {
       console.log('[CPA Flow] GHL calendar check skipped (not configured)');
       flow.availabilityChecked = true;
+      flow.slotsLoaded = true;  // Mark as loaded (even if skipped)
     }
   } catch (err) {
     console.error('[CPA Flow] Calendar check failed:', err.message);
     flow.availabilityChecked = true;
+    flow.slotsLoaded = true;  // Mark as loaded (even on error)
   }
 }
 

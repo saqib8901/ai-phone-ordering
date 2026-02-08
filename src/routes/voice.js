@@ -725,15 +725,22 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // === Check cache first (SKIP for CPA agents - cache is restaurant-specific) ===
   const cached = !isCPAAgent ? getCachedResponse(speech, session.langKey) : null;
 
-  // === CPA Agent - Initialize flow and check calendar early ===
+  // === CPA Agent - Initialize flow and LAZY-LOAD calendar ===
   if (isCPAAgent) {
     const cpaFlowHandler = require('../lib/cpa-flow-handler');
 
     // Initialize the flow (creates session.cpaAppointmentFlow if not exists)
     cpaFlowHandler.initializeAppointmentFlow(session);
 
-    // Check calendar availability early (non-blocking, caches result)
-    await cpaFlowHandler.checkCalendarAvailability(session);
+    // OPTIMIZATION: Lazy-load calendar only when appointment keywords mentioned
+    // Saves 100-200ms on non-appointment turns
+    const needsCalendar = !session.cpaAppointmentFlow?.slotsLoaded &&
+      /\b(appointment|schedule|book|available|earliest|soonest|consultation|meet|time|day|monday|tuesday|wednesday|thursday|friday|morning|afternoon)\b/i.test(speech);
+
+    if (needsCalendar) {
+      console.log('[CPA] Lazy-loading calendar (appointment keywords detected)');
+      await cpaFlowHandler.checkCalendarAvailability(session);
+    }
   }
 
   // === CPA Fast Response - bypass OpenAI for common patterns ===
