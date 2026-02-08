@@ -553,13 +553,23 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Helper to format email for natural phone confirmation
-  // Spells out each letter (uppercase) and numbers as words
+  // Uses PHONETIC letter names so TTS reads each letter clearly
+  // e.g., "saqib" -> "ess, ay, cue, eye, bee" (not "S. A. Q. I. B." which TTS reads as abbreviation)
   const formatEmailForConfirmation = (email) => {
     const [username, domain] = email.split('@');
     if (!domain) return { fullEmail: email, spelling: null };
 
     const [domainName, ...tldParts] = domain.split('.');
     const tld = tldParts.join('.');
+
+    // Phonetic letter names - how to SAY each letter so TTS reads them clearly
+    const letterNames = {
+      'a': 'ay', 'b': 'bee', 'c': 'see', 'd': 'dee', 'e': 'ee',
+      'f': 'eff', 'g': 'jee', 'h': 'aitch', 'i': 'eye', 'j': 'jay',
+      'k': 'kay', 'l': 'ell', 'm': 'em', 'n': 'en', 'o': 'oh',
+      'p': 'pee', 'q': 'cue', 'r': 'ar', 's': 'ess', 't': 'tee',
+      'u': 'you', 'v': 'vee', 'w': 'double-you', 'x': 'ex', 'y': 'why', 'z': 'zee'
+    };
 
     // Number words for clarity
     const numberWords = {
@@ -574,49 +584,26 @@ function getCPAFastResponse(speech, session) {
     // Full email said naturally: "john42 at gmail dot com"
     const fullEmail = `${username} at ${domainName} ${tldPart}`;
 
-    // Spell out username: letters as uppercase individual letters, numbers as words
-    // Use ". " between letters so TTS reads them individually
-    // e.g., "john42" -> "J. O. H. N. four two"
-    const parts = [];
-    let currentLetters = '';
-    let currentNumbers = '';
+    // Spell out username using phonetic letter names with commas for TTS pauses
+    // e.g., "john42" -> "jay, oh, aitch, en, four, two"
+    const spelledParts = [];
 
     for (const char of username.toLowerCase()) {
       if (/[0-9]/.test(char)) {
-        if (currentLetters) {
-          // Spell letters with periods: "john" -> "J. O. H. N."
-          parts.push(currentLetters.toUpperCase().split('').join('. ') + '.');
-          currentLetters = '';
-        }
-        currentNumbers += char;
+        spelledParts.push(numberWords[char]);
       } else if (/[a-z]/.test(char)) {
-        if (currentNumbers) {
-          // Spell out numbers as words: "42" -> "four two"
-          parts.push(currentNumbers.split('').map(d => numberWords[d]).join(', '));
-          currentNumbers = '';
-        }
-        currentLetters += char;
-      } else {
-        // Special chars like . _ -
-        if (currentLetters) {
-          parts.push(currentLetters.toUpperCase().split('').join('. ') + '.');
-          currentLetters = '';
-        }
-        if (currentNumbers) {
-          parts.push(currentNumbers.split('').map(d => numberWords[d]).join(', '));
-          currentNumbers = '';
-        }
-        // Add the special char name
-        if (char === '.') parts.push('dot');
-        else if (char === '-') parts.push('dash');
-        else if (char === '_') parts.push('underscore');
+        spelledParts.push(letterNames[char] || char);
+      } else if (char === '.') {
+        spelledParts.push('dot');
+      } else if (char === '-') {
+        spelledParts.push('dash');
+      } else if (char === '_') {
+        spelledParts.push('underscore');
       }
     }
-    // Flush remaining
-    if (currentLetters) parts.push(currentLetters.toUpperCase().split('').join('. ') + '.');
-    if (currentNumbers) parts.push(currentNumbers.split('').map(d => numberWords[d]).join(', '));
 
-    const spelling = parts.join(' ');
+    // Join with commas for natural TTS pauses between each letter
+    const spelling = spelledParts.join(', ');
 
     return { fullEmail, spelling };
   };
