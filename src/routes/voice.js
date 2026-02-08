@@ -283,10 +283,10 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
-    timeout: 5,
+    timeout: isCPATemplate ? 8 : 5,
     language: 'en-US',
-    speechTimeout: 'auto',
-    bargeIn: true,
+    speechTimeout: isCPATemplate ? 3 : 'auto',
+    bargeIn: !isCPATemplate,  // CPA agents should NOT be interrupted
     hints: isCPATemplate
       ? 'appointment, schedule, consultation, taxes, message, callback'
       : 'English, Spanish, Chinese, español, 中文, inglés'
@@ -1143,7 +1143,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Handle timeout
   if (result?.timeout) {
-    const gather = twiml.gather(gatherOpts(session));
+    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
     // Use CPA-appropriate message for CPA agents
     const hedge = isCPAAgent
       ? "One moment please, I'm processing that."
@@ -1159,7 +1159,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Handle error
   if (result?.error) {
-    const gather = twiml.gather(gatherOpts(session));
+    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
     const errorReply = isCPAAgent
       ? "I didn't quite catch that. Could you repeat it?"
       : "I'm having a bit of trouble. Could you repeat that?";
@@ -1178,8 +1178,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   if (!parsed.success) {
     MetricsCollector.recordOpenAILatency(callSid, openaiLatency, false, 'parse_error');
-    const gather = twiml.gather(gatherOpts(session));
-    const fallbackReply = "Sorry, I didn't get that. What would you like?";
+    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
+    const fallbackReply = isCPAAgent
+      ? "I didn't quite catch that. Could you say that again?"
+      : "Sorry, I didn't get that. What would you like?";
     await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
 
     // Fallback if no speech detected
