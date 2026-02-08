@@ -1112,6 +1112,27 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
+    // Earliest/soonest/first available appointment request - offer the earliest slot directly
+    if (/\b(earliest|soonest|first\s*available|next\s*available)\b/i.test(lower) && flow.earliestSlot) {
+      const slot = flow.earliestSlot;
+      const date = parseSlotDate(slot);
+      const isoDateTime = buildSlotISODateTime(slot);
+      const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+      const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+      console.log(`[CPA Fast] User asked for earliest - offering ${dateStr} at ${timeStr}`);
+
+      return {
+        reply: `The earliest available appointment is ${dateStr} at ${timeStr}. Does that work for you?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          preferred_date: slot.date || null,
+          preferred_time: isoDateTime
+        }
+      };
+    }
+
     // Appointment request
     // Note: Don't use \b after tax patterns since "taxes" won't match
     if (/\b(appointment|schedule|book|consultation)\b|help.*tax|file.*tax|need.*tax/i.test(lower)) {
