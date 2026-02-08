@@ -616,8 +616,8 @@ function getCPAFastResponse(speech, session) {
       .replace(/\bat\b.*$/gi, ''); // Remove anything after "at" if they said it
 
     if (username.length >= 2 && /^[a-z0-9._-]+$/i.test(username)) {
-      // Combine with previous domain or default to gmail
-      const previousDomain = collectedData.email ? collectedData.email.split('@')[1] : 'gmail.com';
+      // Combine with saved domain or default to gmail
+      const previousDomain = collectedData.email_domain || (collectedData.email ? collectedData.email.split('@')[1] : 'gmail.com');
       const fullEmail = `${username}@${previousDomain}`;
       const confirmation = formatEmailForConfirmation(fullEmail);
 
@@ -938,12 +938,22 @@ function getCPAFastResponse(speech, session) {
           collected_data: { email: 'not_provided@placeholder.com', email_pending_confirmation: false, email_skip_offered: false }
         };
       } else if (/^(no|try again|one more|let me try)\b/i.test(lower)) {
-        // User wants to try email again
+        // User wants to try email again - clear all email-related flags for clean restart
         return {
           reply: "Okay, let's try once more. Please spell your email address slowly, letter by letter.",
           mode: "general",
           intent: "appointment",
-          collected_data: { email: null, email_pending_confirmation: false, email_skip_offered: false, email_attempts: 0 }
+          collected_data: {
+            email: null,
+            email_pending_confirmation: false,
+            email_skip_offered: false,
+            email_attempts: 0,
+            email_correction_mode: null,
+            email_username_only: null,
+            email_domain_only: null,
+            email_username: null,
+            email_domain: null
+          }
         };
       }
     }
@@ -954,12 +964,22 @@ function getCPAFastResponse(speech, session) {
       const mentionsAfter = /\b(after|domain|at|gmail|yahoo|end|second)\b/i.test(lower);
       const mentionsBoth = /\b(both|all|whole|everything)\b/i.test(lower);
 
-      if (mentionsBefore || mentionsBoth) {
+      if (mentionsBoth) {
+        // Both parts wrong - ask for full email again
+        return {
+          reply: "No problem. Please spell your full email address slowly, letter by letter.",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: null, email_pending_confirmation: false, email_correction_mode: false, email_username_only: null, email_domain_only: null, email_username: null, email_domain: null }
+        };
+      } else if (mentionsBefore) {
+        // Save the domain so we can use it when user provides new username
+        const currentDomain = collectedData.email ? collectedData.email.split('@')[1] : null;
         return {
           reply: "No problem. What's the part before the 'at' sign? Please spell it slowly.",
           mode: "general",
           intent: "appointment",
-          collected_data: { email: null, email_pending_confirmation: false, email_correction_mode: false, email_username_only: true }
+          collected_data: { email: null, email_pending_confirmation: false, email_correction_mode: false, email_username_only: true, email_domain: currentDomain }
         };
       } else if (mentionsAfter) {
         // Keep the username, just ask for domain

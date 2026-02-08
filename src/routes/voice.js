@@ -761,10 +761,13 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         flow.collectedData = {};
         flow.step = 'collect_info';
       } else if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
-        // Merge collected data - ONLY non-null, non-empty values
+        // Merge collected data - handle explicit nulls to clear fields
         Object.keys(fastResponse.collected_data).forEach(key => {
           const val = fastResponse.collected_data[key];
-          if (val !== null && val !== '' && val !== undefined) {
+          if (val === null) {
+            // Explicit null means delete this field (used for email retry)
+            delete flow.collectedData[key];
+          } else if (val !== '' && val !== undefined) {
             flow.collectedData[key] = val;
           }
         });

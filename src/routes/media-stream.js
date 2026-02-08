@@ -74,16 +74,23 @@ function initMediaStreamServer(server) {
             if (deepgramService.isConfigured()) {
               try {
                 deepgramConnection = deepgramService.createLiveConnection({
-                  model: 'nova-2-phonecall',
+                  model: 'nova-2',           // Use general model for better letter-by-letter recognition
                   language: 'en-US',
                   smart_format: true,
-                  punctuate: false,        // Don't add punctuation for email
+                  punctuate: false,          // Don't add punctuation for email
                   interim_results: true,
-                  utterance_end_ms: 2000,  // 2 second silence = end of utterance
+                  utterance_end_ms: 2500,    // 2.5 second silence (more time between letters)
                   vad_events: true,
                   encoding: 'mulaw',
                   sample_rate: 8000,
-                  channels: 1
+                  channels: 1,
+                  // Boost recognition of individual letters and email-related words
+                  keywords: [
+                    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm',
+                    'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+                    'at', 'dot', 'gmail', 'yahoo', 'outlook', 'hotmail', 'icloud',
+                    'eight', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'nine', 'zero'
+                  ]
                 });
 
                 // Handle transcription events
