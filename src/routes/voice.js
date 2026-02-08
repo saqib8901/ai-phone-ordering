@@ -35,7 +35,7 @@ const emailService = require('../services/email');
 
 // Deepgram STT service for improved email transcription
 const deepgramService = require('../services/deepgram');
-const { registerStreamCallback, getStreamInfo, clearStream } = require('./media-stream');
+const { registerStreamCallback, getStreamInfo, clearStream, resetTranscriptBuffer } = require('./media-stream');
 const USE_DEEPGRAM_FOR_EMAIL = process.env.USE_DEEPGRAM_FOR_EMAIL !== 'false' && deepgramService.isConfigured();
 
 const FAST_ROUTER_ENABLED = process.env.FAST_ROUTER_ENABLED === 'true';
@@ -407,8 +407,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       console.log(`[Voice] Deepgram result not email-like, using Twilio: "${twilioResult}" (Deepgram: "${deepgramResult}")`);
     }
 
-    // Clear the Deepgram transcript after use
+    // Clear the Deepgram transcript after use and reset buffer for next turn
     session.deepgramEmailTranscript = null;
+    resetTranscriptBuffer(callSid);
   }
 
   // Handle "this one" for phone number (use caller's number)

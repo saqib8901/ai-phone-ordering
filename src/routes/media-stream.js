@@ -92,13 +92,23 @@ function initMediaStreamServer(server) {
                 });
 
                 deepgramConnection.on(LiveTranscriptionEvents.Transcript, (result) => {
+                  // Check if we should reset the buffer (signaled by voice.js after using transcript)
+                  const streamInfo = activeStreams.get(callSid);
+                  if (streamInfo?.shouldReset) {
+                    console.log(`[MediaStream] Resetting transcript buffer for call ${callSid}`);
+                    finalTranscript = '';
+                    transcriptBuffer = '';
+                    streamInfo.shouldReset = false;
+                    streamInfo.transcript = null;
+                  }
+
                   const transcript = result.channel?.alternatives[0]?.transcript || '';
                   const isFinal = result.is_final;
                   const speechFinal = result.speech_final;
 
                   if (transcript) {
                     if (isFinal) {
-                      // Accumulate ALL final transcripts - don't reset!
+                      // Accumulate final transcripts within this turn
                       finalTranscript += (finalTranscript ? ' ' : '') + transcript;
                       console.log(`[MediaStream] Final segment: "${transcript}" -> Full: "${finalTranscript}"`);
 
@@ -280,9 +290,24 @@ function clearStream(callSid) {
   activeStreams.delete(callSid);
 }
 
+/**
+ * Signal the stream to reset its transcript buffer
+ * Called after voice.js uses the transcript to start fresh for next turn
+ * @param {string} callSid - Twilio call SID
+ */
+function resetTranscriptBuffer(callSid) {
+  const streamInfo = activeStreams.get(callSid);
+  if (streamInfo) {
+    console.log(`[MediaStream] Reset requested for call ${callSid}`);
+    streamInfo.shouldReset = true;
+    streamInfo.transcript = null;
+  }
+}
+
 module.exports = {
   initMediaStreamServer,
   registerStreamCallback,
   getStreamInfo,
-  clearStream
+  clearStream,
+  resetTranscriptBuffer
 };
