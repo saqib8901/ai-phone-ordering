@@ -117,13 +117,18 @@ function initMediaStreamServer(server) {
                   const speechFinal = result.speech_final;
 
                   // Filter out TTS echo/noise at start of stream
-                  // Single letters like "i", "a", "o" in first 2 seconds are likely echo
+                  // Single letters like "i", "a", "o" are likely echo from TTS playback
                   const timeSinceStart = streamStartTime ? Date.now() - streamStartTime : 0;
-                  const isSingleLetter = transcript.trim().length === 1;
-                  const isLikelyEcho = isSingleLetter && timeSinceStart < 2000 && finalTranscript === '';
+                  const trimmedTranscript = transcript.trim().toLowerCase();
+                  const isSingleLetter = trimmedTranscript.length === 1;
 
-                  if (isLikelyEcho) {
-                    console.log(`[MediaStream] Ignoring likely TTS echo: "${transcript}" (${timeSinceStart}ms after start)`);
+                  // "i" is the most common TTS echo - filter it aggressively when transcript is empty
+                  const isEchoI = trimmedTranscript === 'i' && finalTranscript === '';
+                  // Other single letters: filter in first 5 seconds (TTS can take 3-4 seconds to play)
+                  const isOtherEcho = isSingleLetter && trimmedTranscript !== 'i' && timeSinceStart < 5000 && finalTranscript === '';
+
+                  if (isEchoI || isOtherEcho) {
+                    console.log(`[MediaStream] Ignoring likely TTS echo: "${transcript}" (${timeSinceStart}ms after start, transcript empty)`);
                     return; // Skip this transcript
                   }
 
