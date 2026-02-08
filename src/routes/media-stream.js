@@ -46,6 +46,7 @@ function initMediaStreamServer(server) {
     let finalTranscript = '';
     let silenceTimer = null;
     let onTranscriptComplete = null;
+    let streamStartTime = null;  // Track when stream started to filter TTS echo
 
     // Handle incoming messages from Twilio
     ws.on('message', async (message) => {
@@ -61,6 +62,7 @@ function initMediaStreamServer(server) {
             // Stream started - get call info
             callSid = data.start.callSid;
             streamSid = data.start.streamSid;
+            streamStartTime = Date.now();  // Track start time to filter TTS echo
 
             console.log(`[MediaStream] Stream started for call ${callSid}`);
 
@@ -105,6 +107,7 @@ function initMediaStreamServer(server) {
                     console.log(`[MediaStream] Resetting transcript buffer for call ${callSid}`);
                     finalTranscript = '';
                     transcriptBuffer = '';
+                    streamStartTime = Date.now();  // Reset start time to filter echo after TTS plays again
                     streamInfo.shouldReset = false;
                     streamInfo.transcript = null;
                   }
@@ -112,6 +115,17 @@ function initMediaStreamServer(server) {
                   const transcript = result.channel?.alternatives[0]?.transcript || '';
                   const isFinal = result.is_final;
                   const speechFinal = result.speech_final;
+
+                  // Filter out TTS echo/noise at start of stream
+                  // Single letters like "i", "a", "o" in first 2 seconds are likely echo
+                  const timeSinceStart = streamStartTime ? Date.now() - streamStartTime : 0;
+                  const isSingleLetter = transcript.trim().length === 1;
+                  const isLikelyEcho = isSingleLetter && timeSinceStart < 2000 && finalTranscript === '';
+
+                  if (isLikelyEcho) {
+                    console.log(`[MediaStream] Ignoring likely TTS echo: "${transcript}" (${timeSinceStart}ms after start)`);
+                    return; // Skip this transcript
+                  }
 
                   if (transcript) {
                     if (isFinal) {
