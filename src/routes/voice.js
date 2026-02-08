@@ -771,24 +771,25 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
             flow.collectedData[key] = val;
           }
         });
+      }
 
-        // Update step based on collected data
-        const data = flow.collectedData;
-        if (data.confirmed && data.first_name && data.phone) {
-          flow.step = 'book';
-        } else if (data.first_name || data.preferred_date || data.preferred_time) {
-          flow.step = 'collect_info';
-        }
+      // ALWAYS update step based on current collected data (not just when new data is merged)
+      // This ensures step is updated even when collected_data is empty but existing data qualifies
+      const data = flow.collectedData;
+      if (data.confirmed && data.first_name && data.phone) {
+        flow.step = 'book';
+      } else if (data.first_name || data.preferred_date || data.preferred_time) {
+        flow.step = 'collect_info';
+      }
 
-        // Stop Deepgram stream when email is confirmed (save resources)
-        if (session.deepgramStreamActive && data.email && !data.email_pending_confirmation) {
-          console.log(`[Voice] Email confirmed, stopping Deepgram stream for call ${callSid}`);
-          // Add <Stop><Stream> to stop the media stream
-          const stopStream = twiml.stop();
-          stopStream.stream({ name: 'deepgram-email' });
-          session.deepgramStreamActive = false;
-          clearStream(callSid);
-        }
+      // Stop Deepgram stream when email is confirmed (save resources)
+      if (session.deepgramStreamActive && data.email && !data.email_pending_confirmation) {
+        console.log(`[Voice] Email confirmed, stopping Deepgram stream for call ${callSid}`);
+        // Add <Stop><Stream> to stop the media stream
+        const stopStream = twiml.stop();
+        stopStream.stream({ name: 'deepgram-email' });
+        session.deepgramStreamActive = false;
+        clearStream(callSid);
       }
 
       // Set intent for flow handling
