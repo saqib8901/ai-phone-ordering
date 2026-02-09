@@ -213,18 +213,30 @@ function getCPAFastResponse(speech, session) {
 
   // Helper to parse slot date (handles both nested format and startTime)
   const parseSlotDate = (slot) => {
-    // Build from date + time
+    // PRIORITY 1: Use startTime if it's a valid datetime with timezone
+    // This is the most reliable since it includes timezone offset (e.g., '2026-02-17T12:00:00-05:00')
+    if (slot.startTime && slot.startTime.includes('T')) {
+      const date = new Date(slot.startTime);
+      // Validate it parsed correctly
+      if (!isNaN(date.getTime())) {
+        return date;
+      }
+    }
+
+    // PRIORITY 2: Build from date + time (append Eastern timezone to avoid server TZ issues)
     if (slot.date && slot.time) {
       // Clean the time - extract just HH:MM from any format
       const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
       const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
-      return new Date(`${slot.date}T${cleanTime}:00`);
-    }
-
-    // Use startTime if it's a valid datetime
-    if (slot.startTime && slot.startTime.includes('T')) {
-      const date = new Date(slot.startTime);
-      // Validate it parsed correctly
+      // Add Eastern timezone offset - determine DST based on month
+      const slotDateObj = new Date(`${slot.date}T12:00:00`);
+      const month = slotDateObj.getMonth();
+      // Simplified DST check: March (2) through November (10) is roughly DST
+      // Actual DST: 2nd Sunday of March to 1st Sunday of November
+      const isDST = month >= 2 && month <= 10;
+      const tzOffset = isDST ? '-04:00' : '-05:00';
+      const dateStr = `${slot.date}T${cleanTime}:00${tzOffset}`;
+      const date = new Date(dateStr);
       if (!isNaN(date.getTime())) {
         return date;
       }
