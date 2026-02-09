@@ -730,7 +730,8 @@ function getCPAFastResponse(speech, session) {
   // Handle phone confirmation response (YES/NO)
   if (step === 'collect_info' && collectedData.phone_pending_confirmation && collectedData.pending_phone) {
     // User is confirming or rejecting the phone number we read back
-    if (/^(yes|yeah|yep|yup|correct|right|that's right|that's correct|exactly|perfect)\b/i.test(lower)) {
+    // Expanded patterns for yes/no
+    if (/^(yes|yeah|yep|yup|correct|right|that's right|that's correct|exactly|perfect|sounds right|that's it|uh huh|mm hmm|affirmative)\b/i.test(lower)) {
       // Confirmed - set the phone and move to email
       console.log(`[CPA Fast] Phone confirmed: ${collectedData.pending_phone}`);
       return {
@@ -743,7 +744,7 @@ function getCPAFastResponse(speech, session) {
           pending_phone: null
         }
       };
-    } else if (/^(no|nope|nah|wrong|incorrect|that's wrong|not right)\b/i.test(lower)) {
+    } else if (/^(no|nope|nah|wrong|incorrect|that's wrong|not right|that's not|not correct)\b/i.test(lower)) {
       // Rejected - ask for phone again
       console.log(`[CPA Fast] Phone rejected, asking again`);
       return {
@@ -756,7 +757,44 @@ function getCPAFastResponse(speech, session) {
         }
       };
     }
-    // If they said something else (maybe gave correct number), try to parse it
+
+    // Check if they're giving a new phone number
+    const numberWords = {
+      'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
+      'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
+      'oh': '0', 'o': '0'
+    };
+    let speechWithDigits = lower;
+    for (const [word, digit] of Object.entries(numberWords)) {
+      speechWithDigits = speechWithDigits.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);
+    }
+    const phoneDigits = speechWithDigits.replace(/[^0-9]/g, '');
+
+    if (phoneDigits.length === 10 || (phoneDigits.length === 11 && phoneDigits.startsWith('1'))) {
+      // They gave a corrected phone number - update pending_phone and ask to confirm again
+      const formattedPhone = phoneDigits.length === 11 ? phoneDigits.substring(1) : phoneDigits;
+      const phoneForTTS = formatPhoneForConfirmation(formattedPhone);
+      console.log(`[CPA Fast] User provided corrected phone during confirmation: ${formattedPhone}`);
+      return {
+        reply: `I got ${phoneForTTS}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          pending_phone: formattedPhone,
+          phone_pending_confirmation: true
+        }
+      };
+    }
+
+    // Unclear response - ask for confirmation again
+    console.log(`[CPA Fast] Unclear phone confirmation response: "${lower}"`);
+    const phoneForTTS = formatPhoneForConfirmation(collectedData.pending_phone);
+    return {
+      reply: `I have ${phoneForTTS}. Is that correct?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}  // Keep existing pending_phone and phone_pending_confirmation
+    };
   }
 
   // We have first and last name but need phone
