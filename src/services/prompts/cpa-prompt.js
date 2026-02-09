@@ -212,18 +212,43 @@ function getCPAFastResponse(speech, session) {
   // ============================================================
   // TTS ECHO DETECTION - Filter out AI greeting being echoed back
   // ============================================================
-  // The AI says "Thanks for calling Ahad and Co. How can I help you today?"
+  // The CPA greeting says: "Thanks for calling Ahad and Co. I can take a message
+  // or book an appointment for you. How can I help you today?"
   // Sometimes Twilio STT picks this up as user speech. Ignore it.
-  // Also catch partial fragments like "Call...." or "calling"
-  const isTTSEcho = /^thank(s| you) for calling/i.test(lower) ||
+  // Key patterns: STT artifacts like trailing dots, commas, or incomplete phrases
+  // Be careful NOT to filter legitimate user requests like "book an appointment"
+
+  // Check for obvious TTS echo patterns (exact greeting phrases)
+  const isTTSEchoExact = /^thank(s| you) for calling/i.test(lower) ||
       /^(how may|how can|how do) (i|we) help/i.test(lower) ||
       /^ahad and co/i.test(lower) ||
-      /^call(ing)?\.{0,}$/i.test(lower) ||  // "Call", "Call....", "calling"
-      /^for calling/i.test(lower) ||        // "for calling..."
-      /^help you/i.test(lower);             // "help you today"
+      /^for calling/i.test(lower) ||
+      /^help you/i.test(lower) ||
+      /^or book an appointment/i.test(lower) ||       // "or book an appointment for you"
+      /^message or book/i.test(lower) ||              // "message or book"
+      /^appointment for you/i.test(lower) ||          // "appointment for you"
+      /^for you today/i.test(lower) ||                // "for you today"
+      /^i can take/i.test(lower) ||                   // "I can take a message"
+      /^we can take/i.test(lower);                    // "we can take a message"
 
-  if (isTTSEcho) {
-    console.log(`[CPA Fast] Ignoring TTS echo: "${speech.substring(0, 40)}"`);
+  // Check for incomplete/fragment patterns with STT artifacts (commas, dots at end)
+  // These are partial pickups that trail off
+  const hasTrailingArtifacts = /[,.]{2,}$/.test(speech) || /\.\.\.*$/.test(speech);
+  const isTTSEchoFragment = hasTrailingArtifacts && (
+      /^call(ing)?[,.\s]*$/i.test(lower) ||           // "Call...."
+      /^book[,.\s]*$/i.test(lower) ||                 // "Book...."
+      /^book,\s*an[,.\s]*$/i.test(lower) ||           // "Book, an...."
+      /^take[,.\s]*$/i.test(lower) ||                 // "Take...."
+      /^take\s+a[,.\s]*$/i.test(lower) ||             // "Take a...."
+      /^message[,.\s]*$/i.test(lower) ||              // "message...."
+      /^appointment[,.\s]*$/i.test(lower) ||          // "appointment...."
+      /^today[,.\s]*$/i.test(lower) ||                // "today...."
+      /^i can[,.\s]*$/i.test(lower) ||                // "I can...."
+      /^we can[,.\s]*$/i.test(lower)                  // "we can...."
+  );
+
+  if (isTTSEchoExact || isTTSEchoFragment) {
+    console.log(`[CPA Fast] Ignoring TTS echo: "${speech.substring(0, 40)}" (exact=${isTTSEchoExact}, fragment=${isTTSEchoFragment})`);
     // Return silent mode - don't say anything, just wait for real user input
     // This prevents echo loop where our response also gets picked up
     return {
