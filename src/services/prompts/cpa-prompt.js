@@ -197,7 +197,9 @@ Respond with JSON only.`;
 function getCPAFastResponse(speech, session) {
   if (!speech) return null;
 
-  const lower = speech.toLowerCase().trim();
+  // Clean up speech: lowercase, trim whitespace, and strip trailing punctuation
+  // STT often adds trailing periods like "James...." or "Green...."
+  const lower = speech.toLowerCase().trim().replace(/[.!?,;:]+$/, '');
   const flow = session?.cpaAppointmentFlow || {};
   const collectedData = flow.collectedData || {};
   const step = flow.step || 'initial';
