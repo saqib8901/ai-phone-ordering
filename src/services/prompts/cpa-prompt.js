@@ -719,6 +719,19 @@ function getCPAFastResponse(speech, session) {
       }
     }
 
+    // SAFEGUARD: If user gave a phone number instead of last name, redirect them
+    // This prevents skipping the last name step
+    const digitsOnly = lower.replace(/[^0-9]/g, '');
+    if (digitsOnly.length >= 7) {
+      console.log(`[CPA Fast] User gave phone number (${digitsOnly}) but we need last name first`);
+      return {
+        reply: `Before we get your phone number, I need your last name. What's your last name?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
     // Let OpenAI handle other responses when we need last name
     return null;
   }
