@@ -328,9 +328,35 @@ function getCPAFastResponse(speech, session) {
 
         if (hasAppointmentIntent) {
           // User said something like "Hi, this is John Smith, I need help with my taxes"
-          // Ask what day/time works for them
+          // Offer earliest slot directly
+          if (flow.earliestSlot) {
+            const slot = flow.earliestSlot;
+            const date = parseSlotDate(slot);
+            const isoDateTime = buildSlotISODateTime(slot);
+            const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+            const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+            return {
+              reply: `Hi ${firstName}! The earliest available appointment is ${dateStr} at ${timeStr}. Does that work for you?`,
+              mode: "general",
+              intent: "appointment",
+              collected_data: {
+                first_name: firstName,
+                last_name: lastName,
+                pending_slot: {
+                  date: slot.date,
+                  time: slot.time,
+                  startTime: slot.startTime,
+                  isoDateTime: isoDateTime,
+                  dateStr: dateStr,
+                  timeStr: timeStr
+                }
+              }
+            };
+          }
+          // Fallback if no slots
           return {
-            reply: `Hi ${firstName}! I'd be happy to help you schedule a consultation. What day and time works best for you?`,
+            reply: `Hi ${firstName}! I'd be happy to help, but I'm not seeing any available appointments right now. Would you like to leave a message?`,
             mode: "general",
             intent: "appointment",
             collected_data: { first_name: firstName, last_name: lastName }
@@ -1241,9 +1267,36 @@ function getCPAFastResponse(speech, session) {
         return null;
       }
 
-      // General appointment request - ask what day/time works for them
+      // General appointment request - offer earliest slot directly
+      if (flow.earliestSlot) {
+        const slot = flow.earliestSlot;
+        const date = parseSlotDate(slot);
+        const isoDateTime = buildSlotISODateTime(slot);
+        const dateStr = date.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = date.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+
+        console.log(`[CPA Fast] Appointment request - offering earliest: ${dateStr} at ${timeStr}`);
+
+        return {
+          reply: `I'd be happy to help! The earliest available appointment is ${dateStr} at ${timeStr}. Does that work for you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            pending_slot: {
+              date: slot.date,
+              time: slot.time,
+              startTime: slot.startTime,
+              isoDateTime: isoDateTime,
+              dateStr: dateStr,
+              timeStr: timeStr
+            }
+          }
+        };
+      }
+
+      // Fallback if no slots available
       return {
-        reply: "I'd be happy to schedule a consultation. What day and time works best for you?",
+        reply: "I'd be happy to schedule a consultation, but I'm not seeing any available appointments right now. Would you like to leave a message instead?",
         mode: "general",
         intent: "appointment",
         collected_data: {}
@@ -1716,8 +1769,19 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // No / decline
+    // No / decline to offered slot
     if (/^(no|nope|not right now|not today|maybe later|i'm good|no thanks)\b/i.test(lower)) {
+      // Check if they're declining an offered slot
+      if (collectedData.pending_slot) {
+        // They don't want the offered slot - ask what day/time works for them
+        return {
+          reply: "No problem! What day and time would work better for you?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { pending_slot: null }  // Clear the declined slot
+        };
+      }
+      // General decline
       return {
         reply: "No problem! Is there anything else I can help you with?",
         mode: "general",
