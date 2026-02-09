@@ -296,7 +296,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   let greeting;
   if (isCPATemplate) {
     // CPA greeting - no language selection, professional tone
-    greeting = `Thanks for calling Ahad and Co CPA firm. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?`;
+    greeting = `Thanks for calling Ahad and Co CPA firm. How can I help you today?`;
 
     // CRITICAL: Mark language as confirmed for CPA to skip language selection in /assistant
     session.languageConfirmed = true;
@@ -821,6 +821,32 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         if (booked) {
           flow.booked = true;
         }
+      }
+
+      // HANG UP after appointment is booked - don't keep asking "how can I help you"
+      if (flow.booked) {
+        console.log(`[Voice] Appointment booked - saying goodbye and hanging up`);
+
+        // Say the farewell message
+        await sayWithElevenLabs(twiml, fastResponse.reply, { session, callSid });
+
+        // Log the message
+        session.messages.push({ role: 'assistant', content: fastResponse.reply });
+        callLogger.logMessage(callSid, 'assistant', fastResponse.reply);
+
+        // End the call properly
+        callLogger.endCall(callSid, 'appointment_booked', flow.collectedData, false, null, session);
+        stateMachine.cleanup(callSid);
+
+        log({ path: 'cpa_appointment_booked' });
+
+        // Hang up
+        twiml.hangup();
+
+        // Clear session
+        clearSession(callSid);
+
+        return res.type('text/xml').send(twiml.toString());
       }
 
       // Handle silent mode FIRST - TTS echo or noise detected, don't speak

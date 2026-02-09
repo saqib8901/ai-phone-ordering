@@ -672,8 +672,14 @@ function getCPAFastResponse(speech, session) {
     const extracted = extractName(lower);
 
     if (extracted) {
-      if (extracted.lastName) {
-        // Got both names - ask for phone next
+      // FIX: Check if first and last name are the same (user said name twice like "Nadia Nadia")
+      // In this case, only keep the first name and ask for last name
+      const firstNameLower = extracted.firstName?.toLowerCase();
+      const lastNameLower = extracted.lastName?.toLowerCase();
+      const isDuplicateName = extracted.lastName && firstNameLower === lastNameLower;
+
+      if (extracted.lastName && !isDuplicateName) {
+        // Got two DIFFERENT names - ask for phone next
         return {
           reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's the best phone number to reach you?`,
           mode: "general",
@@ -681,6 +687,10 @@ function getCPAFastResponse(speech, session) {
           collected_data: { first_name: extracted.firstName, last_name: extracted.lastName }
         };
       } else {
+        // Only got first name (or duplicate name like "Nadia Nadia") - ask for last name
+        if (isDuplicateName) {
+          console.log(`[CPA Fast] Detected duplicate name "${extracted.firstName}" - asking for last name`);
+        }
         return {
           reply: `Thanks ${extracted.firstName}! And your last name?`,
           mode: "general",
@@ -1458,7 +1468,20 @@ function getCPAFastResponse(speech, session) {
         };
       }
       return {
-        reply: "Thanks for calling Ahad and Co CPA firm. Nobody is currently available, but I can take a message, book an appointment, or list our services. How can I help you?",
+        reply: "Thanks for calling Ahad and Co CPA firm. How can I help you today?",
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
+    // "Talk to someone" / "speak to a person" - redirect to message or appointment
+    if (/\b(talk|speak|chat)\s*(to|with)\s*(a|someone|somebody|a\s*person|an?\s*agent|a\s*human|a\s*representative|staff|accountant)\b/i.test(lower) ||
+        /\b(real\s*person|human\s*being|live\s*agent)\b/i.test(lower) ||
+        /\b(can\s*i\s*speak|can\s*i\s*talk|is\s*anyone\s*available|is\s*anybody\s*there)\b/i.test(lower)) {
+      console.log(`[CPA Fast] User wants to talk to someone - offering message or appointment`);
+      return {
+        reply: "No one is available currently. Our office hours are Monday through Friday, 10 AM to 6 PM. Would you like to leave a message or make an appointment?",
         mode: "general",
         intent: "appointment",
         collected_data: {}
