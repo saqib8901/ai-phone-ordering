@@ -110,17 +110,16 @@ function getCPAPrompt(session, conversationContext = {}) {
 
   const collectedInfo = collected.length > 0 ? `\n\nALREADY HAVE: ${collected.join(', ')}` : '';
 
-  // What we still need (in order: intake questions first, then contact info)
+  // What we still need (NEW ORDER: contact info first, then intake questions)
   const needed = [];
-  // Intake questions (asked after time is confirmed, before contact info)
-  if (collectedData.is_new_client === undefined && collectedData.preferred_time) needed.push('is_new_client');
+  // Contact info (asked after time is confirmed)
+  if (!collectedData.first_name && collectedData.preferred_time) needed.push('first name');
+  if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
+  if (!collectedData.email && collectedData.last_name) needed.push('email address');
+  // Intake questions (asked after contact info is collected)
+  if (collectedData.is_new_client === undefined && collectedData.email && !collectedData.email_pending_confirmation) needed.push('is_new_client');
   if (!collectedData.tax_type && collectedData.is_new_client !== undefined) needed.push('tax_type');
   if (!collectedData.referral_source && collectedData.tax_type) needed.push('referral_source');
-  // Contact info (asked after intake questions)
-  if (!collectedData.first_name && collectedData.referral_source) needed.push('first name');
-  if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
-  if (!collectedData.phone && collectedData.last_name) needed.push('phone number');
-  if (!collectedData.email && collectedData.phone) needed.push('email address');
 
   const neededInfo = needed.length > 0 ? `\nNEED TO ASK FOR: ${needed.join(', ')}` : '';
 
@@ -141,7 +140,7 @@ BUSINESS INFO:
 ${availabilityInfo}${collectedInfo}${neededInfo}
 
 YOUR JOB:
-1. Book appointments - ASK what day/time works for them, then collect: first name → last name → phone → email → confirm
+1. Book appointments - ASK what day/time works for them, then collect: first name → last name → email → intake questions → confirm
 2. Answer questions - Hours, services, etc.
 3. Take messages - If caller wants to leave one
 
@@ -175,13 +174,14 @@ RESPONSE FORMAT (JSON only):
   "collected_data": {
     "first_name": "ONLY if caller said their first name, else null",
     "last_name": "ONLY if caller said their last name, else null",
-    "phone": "ONLY if caller said a 10-digit number, else null",
     "email": "ONLY if caller said an email address, else null",
+    "is_new_client": "true if new, false if returning, else null",
+    "tax_type": "reason for their call, else null",
     "confirmed": false
   }
 }
 
-IMPORTANT: Do NOT confirm appointment until you have ALL of: first name, last name, phone, AND email.
+IMPORTANT: Do NOT confirm appointment until you have ALL of: first name, last name, email, AND answered intake questions (new/returning, reason for call, referral source).
 
 ${recentHistory ? `CONVERSATION:\n${recentHistory}\n` : ''}
 Respond with JSON only.`;
@@ -343,8 +343,45 @@ function getCPAFastResponse(speech, session) {
     if (/^(yes|yeah|yep|sure|okay|ok|that works|sounds good|perfect|great)\b/i.test(lower)) {
       const slot = flow.earliestSlot;
       console.log(`[CPA Fast] Slot confirmed (name given early): ${slot.date} ${slot.time}`);
+      // If we don't have first name yet, ask for it
+      if (!collectedData.first_name) {
+        return {
+          reply: "Great! Can I get your first name?",
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            preferred_date: slot.date || null,
+            preferred_time: buildSlotISODateTime(slot)
+          }
+        };
+      }
+      // If we have first name but not last name
+      if (!collectedData.last_name) {
+        return {
+          reply: `Great! And your last name, ${collectedData.first_name}?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            preferred_date: slot.date || null,
+            preferred_time: buildSlotISODateTime(slot)
+          }
+        };
+      }
+      // If we have name but not email
+      if (!collectedData.email) {
+        return {
+          reply: `Great! What's your email address?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            preferred_date: slot.date || null,
+            preferred_time: buildSlotISODateTime(slot)
+          }
+        };
+      }
+      // Otherwise proceed to intake questions
       return {
-        reply: "Great! Just a few quick questions. Is this your first time filing with us?",
+        reply: "Great! Is this your first time filing with us?",
         mode: "general",
         intent: "appointment",
         collected_data: {
@@ -360,12 +397,13 @@ function getCPAFastResponse(speech, session) {
   // ============================================================
 
   // Debug: Check if we should be asking intake questions
-  const shouldAskQ1 = step === 'collect_info' && collectedData.preferred_time && collectedData.is_new_client === undefined;
+  // NEW FLOW: Ask Q1/Q2/Q3 AFTER collecting email (first name → last name → email → Q1 → Q2 → Q3 → confirm)
+  const shouldAskQ1 = step === 'collect_info' && collectedData.email && !collectedData.email_pending_confirmation && collectedData.is_new_client === undefined;
   const shouldAskQ2 = step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type;
   const shouldAskQ3 = step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source;
   console.log(`[CPA Fast] Intake Q check - Q1: ${shouldAskQ1}, Q2: ${shouldAskQ2}, Q3: ${shouldAskQ3}`);
   // Detailed Q1 breakdown when it should be true but might not be
-  if (collectedData.preferred_time && !shouldAskQ1) {
+  if (collectedData.email && !collectedData.email_pending_confirmation && !shouldAskQ1) {
     console.log(`[CPA Fast] Q1 DEBUG - step=${step} (need collect_info), is_new_client=${collectedData.is_new_client} (need undefined)`);
   }
 
@@ -457,10 +495,23 @@ function getCPAFastResponse(speech, session) {
       { pattern: /\b(called before|previous|returning|been here)\b/i, source: 'Previous Client' }
     ];
 
+    // Helper function to build confirmation message
+    const buildConfirmationReply = () => {
+      // Build appointment time string
+      let appointmentInfo = '';
+      if (collectedData.preferred_time) {
+        const apptDate = new Date(collectedData.preferred_time);
+        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+        appointmentInfo = `${dateStr} at ${timeStr}`;
+      }
+      return `Thanks! So that's ${collectedData.first_name} ${collectedData.last_name}, ${collectedData.email}, for ${appointmentInfo}. Is that correct?`;
+    };
+
     for (const { pattern, source } of referralPatterns) {
       if (pattern.test(lower)) {
         return {
-          reply: `Thanks! Now can I get your first name?`,
+          reply: buildConfirmationReply(),
           mode: "general",
           intent: "appointment",
           collected_data: { referral_source: source }
@@ -473,7 +524,7 @@ function getCPAFastResponse(speech, session) {
       // Capitalize first letter
       const source = speech.charAt(0).toUpperCase() + speech.slice(1);
       return {
-        reply: `Thanks! Now can I get your first name?`,
+        reply: buildConfirmationReply(),
         mode: "general",
         intent: "appointment",
         collected_data: { referral_source: source }
@@ -486,17 +537,17 @@ function getCPAFastResponse(speech, session) {
 
   // ============================================================
   // PRIORITY 1: DATA COLLECTION (when in collect_info step)
-  // These patterns MUST be checked first when we need data
+  // NEW FLOW: first name → last name → email → Q1 → Q2 → Q3 → confirm
   // ============================================================
 
-  // We need first name - try to extract it (only after intake questions are done)
-  if (step === 'collect_info' && collectedData.referral_source && !collectedData.first_name) {
+  // We need first name - ask after slot is confirmed (preferred_time is set)
+  if (step === 'collect_info' && collectedData.preferred_time && !collectedData.first_name) {
     const extracted = extractName(lower);
 
     if (extracted) {
       if (extracted.lastName) {
         return {
-          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's the best phone number to reach you?`,
+          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's your email address?`,
           mode: "general",
           intent: "appointment",
           collected_data: { first_name: extracted.firstName, last_name: extracted.lastName }
@@ -525,7 +576,7 @@ function getCPAFastResponse(speech, session) {
     if (lastNameMatch && !notNames.includes(lastNameMatch[1].toLowerCase())) {
       const lastName = lastNameMatch[1].charAt(0).toUpperCase() + lastNameMatch[1].slice(1);
       return {
-        reply: `Thanks ${collectedData.first_name} ${lastName}! What's the best phone number to reach you?`,
+        reply: `Thanks ${collectedData.first_name} ${lastName}! What's your email address?`,
         mode: "general",
         intent: "appointment",
         collected_data: { last_name: lastName }
@@ -533,26 +584,6 @@ function getCPAFastResponse(speech, session) {
     }
 
     // Let OpenAI handle other responses when we need last name
-    return null;
-  }
-
-  // We have name but need phone
-  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
-    // Phone number patterns - look in original speech for digits
-    const phoneMatch = speech.match(/(\d{3})[-.\s]?(\d{3})[-.\s]?(\d{4})/);
-    if (phoneMatch) {
-      const phone = phoneMatch[0].replace(/[-.\s]/g, '');
-      if (phone.length === 10) {
-        return {
-          reply: `Got it, ${phone.slice(0,3)}-${phone.slice(3,6)}-${phone.slice(6)}. And what's your email address? Please spell it slowly, letter by letter.`,
-          mode: "general",
-          intent: "appointment",
-          collected_data: { phone: phone }
-        };
-      }
-    }
-
-    // Let OpenAI handle other responses when we need phone
     return null;
   }
 
@@ -668,8 +699,8 @@ function getCPAFastResponse(speech, session) {
     }
   }
 
-  // We have name and phone but need email
-  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
+  // We have name but need email (NEW FLOW: first name → last name → email → intake questions)
+  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.email) {
     let normalizedEmail = lower.trim();
 
     // Step 1: Handle common speech patterns and STT mishearings
@@ -1008,10 +1039,11 @@ function getCPAFastResponse(speech, session) {
   }
 
   // ============================================================
-  // PRIORITY 2: CONFIRMATION (when we have all data and email is confirmed)
+  // PRIORITY 2: CONFIRMATION (when we have all data and intake questions answered)
+  // NEW FLOW: first name → last name → email → Q1 → Q2 → Q3 → confirm
   // ============================================================
 
-  if (collectedData.first_name && collectedData.last_name && collectedData.phone && collectedData.email && !collectedData.email_pending_confirmation) {
+  if (collectedData.first_name && collectedData.last_name && collectedData.email && !collectedData.email_pending_confirmation && collectedData.referral_source) {
     // Yes to confirmation
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
       // Format the appointment time from user's selected slot (preferred_time) or earliest slot
@@ -1050,7 +1082,7 @@ function getCPAFastResponse(speech, session) {
         reply: "I apologize. Let me get your information again. What's your first name?",
         mode: "general",
         intent: "appointment",
-        collected_data: { first_name: null, last_name: null, phone: null, email: null }  // Reset
+        collected_data: { first_name: null, last_name: null, email: null, is_new_client: null, tax_type: null, referral_source: null }  // Reset
       };
     }
   }
@@ -1176,7 +1208,7 @@ function getCPAFastResponse(speech, session) {
         const slot = collectedData.pending_slot;
         console.log(`[CPA Fast] User confirmed pending slot: ${slot.dateStr} at ${slot.timeStr}`);
         return {
-          reply: "Great! Just a few quick questions. Is this your first time filing with us?",
+          reply: "Great! Can I get your first name?",
           mode: "general",
           intent: "appointment",
           collected_data: {
