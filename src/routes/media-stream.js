@@ -122,13 +122,12 @@ function initMediaStreamServer(server) {
                   const trimmedTranscript = transcript.trim().toLowerCase();
                   const isSingleLetter = trimmedTranscript.length === 1;
 
-                  // "i" is the most common TTS echo - filter it aggressively when transcript is empty
-                  const isEchoI = trimmedTranscript === 'i' && finalTranscript === '';
-                  // Other single letters: filter in first 5 seconds (TTS can take 3-4 seconds to play)
-                  const isOtherEcho = isSingleLetter && trimmedTranscript !== 'i' && timeSinceStart < 5000 && finalTranscript === '';
+                  // Filter ALL single letters when transcript is empty (TTS echo from AI speech)
+                  // This prevents phantom letters like "e", "i", "a" from appearing at start of email spelling
+                  const isEchoSingleLetter = isSingleLetter && finalTranscript === '';
 
-                  if (isEchoI || isOtherEcho) {
-                    console.log(`[MediaStream] Ignoring likely TTS echo: "${transcript}" (${timeSinceStart}ms after start, transcript empty)`);
+                  if (isEchoSingleLetter) {
+                    console.log(`[MediaStream] Ignoring TTS echo single letter: "${transcript}" (${timeSinceStart}ms after start)`);
                     return; // Skip this transcript
                   }
 
