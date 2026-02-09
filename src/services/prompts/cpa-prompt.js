@@ -771,6 +771,18 @@ function getCPAFastResponse(speech, session) {
 
   // Handle username-only correction (user said the domain was correct, only username is wrong)
   if (collectedData.email_username_only) {
+    // Check for confirmation patterns first - user might be confirming something else
+    // "yes", "yeah", "no" etc. should NOT be treated as usernames
+    if (/^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|correct|wrong|right)\b/i.test(lower)) {
+      console.log(`[CPA Fast] Ignoring confirmation word "${lower}" in email_username_only mode`);
+      return {
+        reply: "I'm waiting for you to spell the part before the 'at' sign. Please spell it slowly, letter by letter.",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email_username_only: true }
+      };
+    }
+
     // User is providing just the username part
     let username = lower.trim()
       .replace(/\s+/g, '')
@@ -797,6 +809,17 @@ function getCPAFastResponse(speech, session) {
 
   // Handle domain-only correction (user said the username was correct, only domain is wrong)
   if (collectedData.email_domain_only && collectedData.email_username) {
+    // Check for confirmation patterns first - user might be confirming something else
+    if (/^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|correct|wrong|right)\b/i.test(lower)) {
+      console.log(`[CPA Fast] Ignoring confirmation word "${lower}" in email_domain_only mode`);
+      return {
+        reply: "I'm waiting for the domain part after the 'at' sign. For example, gmail dot com, or yahoo dot com.",
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email_domain_only: true, email_username: collectedData.email_username }
+      };
+    }
+
     // User is providing just the domain part
     let domain = lower.trim()
       .replace(/\bat\s*/gi, '')
