@@ -213,15 +213,33 @@ function getCPAFastResponse(speech, session) {
   // ============================================================
   // The AI says "Thanks for calling Ahad and Co. How can I help you today?"
   // Sometimes Twilio STT picks this up as user speech. Ignore it.
-  if (/^thank(s| you) for calling/i.test(lower) ||
+  // Also catch partial fragments like "Call...." or "calling"
+  const isTTSEcho = /^thank(s| you) for calling/i.test(lower) ||
       /^(how may|how can|how do) (i|we) help/i.test(lower) ||
-      /^ahad and co/i.test(lower)) {
+      /^ahad and co/i.test(lower) ||
+      /^call(ing)?\.{0,}$/i.test(lower) ||  // "Call", "Call....", "calling"
+      /^for calling/i.test(lower) ||        // "for calling..."
+      /^help you/i.test(lower);             // "help you today"
+
+  if (isTTSEcho) {
     console.log(`[CPA Fast] Ignoring TTS echo: "${speech.substring(0, 40)}"`);
     // Re-ask what they need
     return {
       reply: "Hi there! How can I help you today? Would you like to schedule an appointment, leave a message, or ask a question?",
       mode: "general",
       intent: "greeting_retry",
+      collected_data: {}
+    };
+  }
+
+  // Filter out very short garbage/noise with low information content
+  // Single word like "call" or "the" with trailing dots is likely noise
+  if (lower.length <= 7 && /^(call|the|a|an|i|um|uh)\.{0,}$/i.test(lower)) {
+    console.log(`[CPA Fast] Ignoring noise: "${speech}"`);
+    return {
+      reply: "I'm sorry, I didn't catch that. How can I help you today?",
+      mode: "general",
+      intent: "unclear",
       collected_data: {}
     };
   }
