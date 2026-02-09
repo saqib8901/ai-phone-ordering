@@ -207,6 +207,31 @@ function gatherEmailOpts(session) {
 }
 
 /**
+ * Get Twilio gather options for message recording (longer silence timeout)
+ * @param {Object} session - Session object
+ * @returns {Object} Gather options with 10-second silence timeout
+ */
+function gatherMessageOpts(session) {
+  const langKey = session?.langKey || DEFAULT_LANG_KEY;
+  const lang = getLanguage(langKey);
+
+  return {
+    input: 'speech',
+    action: '/twilio/assistant',
+    method: 'POST',
+    timeout: 30,                  // Very long timeout - wait for user to start speaking
+    language: lang.code,
+    speechTimeout: 10,            // 10-second silence before ending (user is done talking)
+    bargeIn: false,               // Don't interrupt while user is speaking their message
+    speechModel: 'phone_call',
+    enhanced: true,
+    profanityFilter: false,
+    // No hints needed - just capture natural speech
+    hints: ''
+  };
+}
+
+/**
  * Say text with SSML formatting (Polly) or play audio (ElevenLabs)
  * @param {Object} target - Twilio response or gather object
  * @param {string} text - Text to say
@@ -284,6 +309,7 @@ module.exports = {
   gatherCPAOpts,
   gatherPhoneOpts,
   gatherEmailOpts,
+  gatherMessageOpts,
   saySSML,
   sayWithElevenLabs
 };

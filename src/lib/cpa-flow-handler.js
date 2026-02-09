@@ -898,12 +898,14 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
   const data = flow.collectedData;
   const hasName = data.first_name;
   const hasPhone = data.phone;
+  const hasMessage = data.message_captured === true;
   const isConfirmed = data.confirmed === true;
 
-  // Send if confirmed or we have minimum data
-  if ((isConfirmed || (hasName && hasPhone)) && !flow.sent) {
+  // Only complete flow when message is captured (or confirmed without message)
+  // The flow is: collect info → prompt for message → capture message → save to GHL
+  if ((hasMessage || isConfirmed) && hasName && hasPhone && !flow.sent) {
     try {
-      console.log(`[CPA Flow] Sending message from ${data.first_name}`);
+      console.log(`[CPA Flow] Sending message from ${data.first_name}: "${data.message_content?.substring(0, 50)}..."`);
 
       // Send webhook notification
       await webhookSender.sendMessageLeft(
@@ -962,13 +964,21 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
               session.appointmentFlow.patientPhone = data.phone;
             }
 
-            // Build note content with intake answers
+            // Build note content with message and intake answers
             let noteContent = '📞 Message Left (No Appointment)\n\n';
             noteContent += `Name: ${fullName}\n`;
             noteContent += `Phone: ${data.phone}\n`;
             if (email) noteContent += `Email: ${email}\n`;
-            noteContent += `Reason: ${data.reason || 'Callback requested'}\n`;
             noteContent += `Call SID: ${callSid}\n`;
+
+            // Add the message content prominently
+            if (data.message_content) {
+              noteContent += '\n─── Message ───\n\n';
+              noteContent += data.message_content;
+              noteContent += '\n';
+            } else if (data.reason) {
+              noteContent += `Reason: ${data.reason}\n`;
+            }
 
             // Add intake questions if collected
             if (data.is_new_client !== undefined || data.tax_type || data.referral_source) {
@@ -1063,5 +1073,6 @@ module.exports = {
   handleGuardrails,
   handleAppointmentFlow,
   handleMessageFlow,
-  handleInquiryFlow
+  handleInquiryFlow,
+  normalizeEmail
 };

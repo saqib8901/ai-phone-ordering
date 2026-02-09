@@ -5,6 +5,7 @@
  */
 
 const { getBusinessHoursSummary } = require('../../lib/business-hours');
+const { normalizeEmail } = require('../../lib/cpa-flow-handler');
 
 /**
  * Build CPA agent system prompt
@@ -187,6 +188,27 @@ IMPORTANT: Do NOT confirm appointment until you have ALL of: first name, last na
 
 ${recentHistory ? `CONVERSATION:\n${recentHistory}\n` : ''}
 Respond with JSON only.`;
+}
+
+/**
+ * Parse spoken phone number - converts word numbers to digits
+ * @param {string} speech - User speech (lowercase)
+ * @returns {string|null} - Digits string or null if not enough digits
+ */
+function parseSpokenPhoneNumber(speech) {
+  const numberWords = {
+    'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
+    'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
+    'oh': '0', 'o': '0'
+  };
+
+  let speechWithDigits = speech;
+  for (const [word, digit] of Object.entries(numberWords)) {
+    speechWithDigits = speechWithDigits.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);
+  }
+
+  const digits = speechWithDigits.replace(/[^0-9]/g, '');
+  return digits.length >= 7 ? digits : null;
 }
 
 /**
@@ -2078,15 +2100,212 @@ function getCPAFastResponse(speech, session) {
   }
 
   // ============================================================
-  // PRIORITY 6: MESSAGE FLOW
+  // PRIORITY 6: MESSAGE FLOW - Step-by-step info collection
+  // Flow: first_name → last_name → phone → email → record message
   // ============================================================
 
-  if (/\b(leave.*message|take.*message|message)\b/i.test(lower)) {
+  // Check if we're in message flow
+  const messageFlow = session?.cpaMessageFlow || {};
+  const messageData = messageFlow.collectedData || {};
+  const isInMessageFlow = session?.cpaIntent === 'message' || messageFlow.step;
+
+  // TRIGGER: User wants to leave a message
+  if (/\b(leave.*message|take.*message)\b/i.test(lower) ||
+      (/\bmessage\b/i.test(lower) && !isInMessageFlow)) {
+    // Initialize message flow in session
+    if (!session.cpaMessageFlow) {
+      session.cpaMessageFlow = {
+        step: 'collect_info',
+        collectedData: {},
+        ghlContactId: null
+      };
+    }
+    session.cpaIntent = 'message';
     return {
-      reply: "I'd be happy to take a message. Can I get your name?",
-      mode: "general",
+      reply: "I'd be happy to take a message. Can I get your first name?",
+      mode: "message",
       intent: "message",
       collected_data: {}
+    };
+  }
+
+  // MESSAGE FLOW: Collect first name
+  if (isInMessageFlow && !messageData.first_name) {
+    const extracted = extractName(lower);
+
+    if (extracted) {
+      const firstNameLower = extracted.firstName?.toLowerCase();
+      const lastNameLower = extracted.lastName?.toLowerCase();
+      const isDuplicateName = extracted.lastName && firstNameLower === lastNameLower;
+
+      if (extracted.lastName && !isDuplicateName) {
+        // Got both names
+        return {
+          reply: `Thanks ${extracted.firstName} ${extracted.lastName}. What's the best phone number to reach you?`,
+          mode: "message",
+          intent: "message",
+          collected_data: { first_name: extracted.firstName, last_name: extracted.lastName }
+        };
+      } else {
+        // Only first name
+        return {
+          reply: `Thanks ${extracted.firstName}! And your last name?`,
+          mode: "message",
+          intent: "message",
+          collected_data: { first_name: extracted.firstName }
+        };
+      }
+    }
+    return null;
+  }
+
+  // MESSAGE FLOW: Collect last name
+  if (isInMessageFlow && messageData.first_name && !messageData.last_name) {
+    const lastNameMatch = lower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
+    const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
+
+    if (lastNameMatch) {
+      const words = lastNameMatch[1].split(/\s+/);
+      const isValid = !words.some(w => notNames.includes(w.toLowerCase()));
+
+      if (isValid) {
+        const lastName = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+        return {
+          reply: `Great, ${messageData.first_name} ${lastName}. What's the best phone number to reach you?`,
+          mode: "message",
+          intent: "message",
+          collected_data: { last_name: lastName }
+        };
+      }
+    }
+
+    // Check if user gave phone number instead
+    const digitsOnly = lower.replace(/[^0-9]/g, '');
+    if (digitsOnly.length >= 7) {
+      return {
+        reply: `Before we get your phone number, I need your last name. What's your last name?`,
+        mode: "message",
+        intent: "message",
+        collected_data: {}
+      };
+    }
+    return null;
+  }
+
+  // MESSAGE FLOW: Collect phone number
+  if (isInMessageFlow && messageData.last_name && !messageData.phone) {
+    // Extract phone number
+    const digitsOnly = lower.replace(/[^0-9]/g, '');
+
+    if (digitsOnly.length >= 10) {
+      const phone = digitsOnly.slice(-10);
+      const formatted = `(${phone.slice(0,3)}) ${phone.slice(3,6)}-${phone.slice(6)}`;
+      return {
+        reply: `Got it, ${formatted}. And your email address? You can spell it out letter by letter.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { phone: phone }
+      };
+    }
+
+    // Handle spoken phone numbers
+    const spokenDigits = parseSpokenPhoneNumber(lower);
+    if (spokenDigits && spokenDigits.length >= 10) {
+      const phone = spokenDigits.slice(-10);
+      const formatted = `(${phone.slice(0,3)}) ${phone.slice(3,6)}-${phone.slice(6)}`;
+      return {
+        reply: `Got it, ${formatted}. And your email address? You can spell it out letter by letter.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { phone: phone }
+      };
+    }
+
+    // If they say skip or no email
+    if (/\b(skip|no email|don't have|none)\b/i.test(lower)) {
+      return {
+        reply: `No problem. You can leave your message now. I'll be listening.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { email: 'skipped', awaiting_message: true }
+      };
+    }
+
+    return null;
+  }
+
+  // MESSAGE FLOW: Collect email
+  if (isInMessageFlow && messageData.phone && !messageData.email) {
+    // Skip email if user says so
+    if (/\b(skip|no email|don't have|none|no)\b/i.test(lower) && lower.length < 15) {
+      return {
+        reply: `No problem. You can leave your message now. I'll be listening.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { email: 'skipped', awaiting_message: true }
+      };
+    }
+
+    // Try to extract email
+    const emailMatch = lower.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+    if (emailMatch) {
+      return {
+        reply: `Got it. You can leave your message now. I'll be listening.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { email: emailMatch[0], awaiting_message: true }
+      };
+    }
+
+    // Handle spelled out email using normalizeEmail from cpa-flow-handler
+    if (lower.includes('at') || lower.includes('@') || /\b(dot|period)\b/i.test(lower)) {
+      const normalizedEmail = normalizeEmail(lower);
+      if (normalizedEmail && normalizedEmail.includes('@')) {
+        return {
+          reply: `Got it, ${normalizedEmail}. You can leave your message now. I'll be listening.`,
+          mode: "message",
+          intent: "message",
+          collected_data: { email: normalizedEmail, awaiting_message: true }
+        };
+      }
+    }
+
+    return null;
+  }
+
+  // MESSAGE FLOW: Awaiting message - capture whatever they say
+  if (isInMessageFlow && messageData.awaiting_message && !messageData.message_content) {
+    // Don't capture very short responses that might be confirmations
+    if (lower.length > 5 && !/^(yes|no|ok|okay|sure|yeah|yep|got it)$/i.test(lower)) {
+      console.log(`[CPA Fast] Captured message content: "${speech.substring(0, 100)}..."`);
+      return {
+        reply: `Got your message. Someone will be with you soon. Thanks for calling Ahad and Co!`,
+        mode: "message",
+        intent: "message",
+        collected_data: {
+          message_content: speech,
+          message_captured: true,
+          reason: speech.substring(0, 200)
+        }
+      };
+    }
+    // If they're confirming, just wait for the actual message
+    return {
+      reply: `Go ahead, I'm listening.`,
+      mode: "message",
+      intent: "message",
+      collected_data: {},
+      silent: false
+    };
+  }
+
+  // MESSAGE FLOW: Message captured - end call
+  if (isInMessageFlow && messageData.message_captured) {
+    return {
+      reply: `Thanks for calling. Goodbye!`,
+      mode: "message",
+      intent: "end",
+      collected_data: { confirmed: true }
     };
   }
 

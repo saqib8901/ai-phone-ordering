@@ -10,7 +10,7 @@ const twilioClient = twilio(
 );
 
 const { getSession, clearSession } = require('../lib/session');
-const { gatherOpts, gatherCPAOpts, gatherPhoneOpts, gatherEmailOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
+const { gatherOpts, gatherCPAOpts, gatherPhoneOpts, gatherEmailOpts, gatherMessageOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
@@ -852,6 +852,59 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         return res.type('text/xml').send(twiml.toString());
       }
 
+      // MESSAGE FLOW: Merge collected data into message flow
+      if (fastResponse.intent === 'message' || session.cpaIntent === 'message') {
+        if (!session.cpaMessageFlow) {
+          session.cpaMessageFlow = {
+            step: 'collect_info',
+            collectedData: {},
+            ghlContactId: null
+          };
+        }
+
+        // Merge collected_data into message flow
+        if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
+          Object.keys(fastResponse.collected_data).forEach(key => {
+            const val = fastResponse.collected_data[key];
+            if (val !== null && val !== '' && val !== undefined) {
+              session.cpaMessageFlow.collectedData[key] = val;
+            }
+          });
+          console.log(`[Voice] Message flow data:`, JSON.stringify(session.cpaMessageFlow.collectedData));
+        }
+
+        // Check if message was captured - trigger GHL sync and hang up
+        const msgData = session.cpaMessageFlow.collectedData;
+        if (msgData.message_captured && msgData.first_name && msgData.phone && !session.cpaMessageFlow.sent) {
+          console.log(`[Voice] Message captured - saving to GHL and hanging up`);
+
+          // Trigger handleMessageFlow to save to GHL
+          const cpaFlowHandler = require('../lib/cpa-flow-handler');
+          await cpaFlowHandler.handleMessageFlow(twiml, session, callSid, { collected_data: {} });
+
+          // Say the farewell message
+          await sayWithElevenLabs(twiml, fastResponse.reply, { session, callSid });
+
+          // Log the message
+          session.messages.push({ role: 'assistant', content: fastResponse.reply });
+          callLogger.logMessage(callSid, 'assistant', fastResponse.reply);
+
+          // End the call properly
+          callLogger.endCall(callSid, 'message_left', msgData, false, null, session);
+          stateMachine.cleanup(callSid);
+
+          log({ path: 'cpa_message_sent' });
+
+          // Hang up
+          twiml.hangup();
+
+          // Clear session
+          clearSession(callSid);
+
+          return res.type('text/xml').send(twiml.toString());
+        }
+      }
+
       // Handle silent mode FIRST - TTS echo or noise detected, don't speak
       // Check this before creating gather to avoid empty gather issues
       if (fastResponse.silent) {
@@ -865,10 +918,24 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         return res.type('text/xml').send(twiml.toString());
       }
 
+      // Check if we're in message flow awaiting message content (use longer timeout)
+      const messageFlow = session.cpaMessageFlow || {};
+      const isAwaitingMessage = messageFlow.collectedData?.awaiting_message && !messageFlow.collectedData?.message_content;
+
       // Use email-specific gather when asking for email, otherwise use CPA-optimized gather
       const isAskingForEmail = (flow.collectedData.phone && !flow.collectedData.email) ||
                                flow.collectedData.email_pending_confirmation;
-      const gatherOptions = isAskingForEmail ? gatherEmailOpts(session) : gatherCPAOpts(session);
+
+      // Select appropriate gather options: message > email > default CPA
+      let gatherOptions;
+      if (isAwaitingMessage) {
+        gatherOptions = gatherMessageOpts(session);
+        console.log(`[Voice] Using message gather (10s silence timeout) for message recording`);
+      } else if (isAskingForEmail) {
+        gatherOptions = gatherEmailOpts(session);
+      } else {
+        gatherOptions = gatherCPAOpts(session);
+      }
 
       // Start Deepgram media stream for better email transcription
       if (isAskingForEmail && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
