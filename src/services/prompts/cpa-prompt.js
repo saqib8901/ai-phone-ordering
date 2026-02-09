@@ -235,8 +235,16 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Filter out very short garbage/noise with low information content
-  // Single word like "call" or "the" with trailing dots is likely noise
-  if (lower.length <= 7 && /^(call|the|a|an|i|um|uh)\.{0,}$/i.test(lower)) {
+  // STT often picks up random sounds as short words like "Post", "Call", "The"
+  // These have very low confidence (0.00) and are meaningless noise
+  // NOTE: Do NOT include words that could be meaningful responses:
+  //   - "yes", "no", "yeah", "nope" - confirmation/rejection
+  //   - "new", "old" - client type
+  //   - "one", "two", "three", etc - numbers for phone
+  //   - "tax" - service type
+  const noiseWords = /^(call|the|a|an|i|um|uh|oh|ah|hm|hmm|post|just|so|like|well|what|it|is|to|we|he|she|they|but|or|and|if|at|in|on|of|for|be|do|go|up|us|by|as|am|me|my|his|her|its|our|who|you|too|got|get|let|put|say|see|now|day|way|may|man|out|own|all|any|few|how|off|yet|did|has|had|was|are|been|have|will|would|could|should|can|with|this|that|from|into|over|then|than|when|there|here|where|which|while|these|those|them|their|some|only|also|back|very|much|such|more|most|other|after|about|again|right|down)\.{0,}$/i;
+
+  if (lower.length <= 10 && noiseWords.test(lower)) {
     console.log(`[CPA Fast] Ignoring noise: "${speech}"`);
     // Also use silent mode for noise
     return {
