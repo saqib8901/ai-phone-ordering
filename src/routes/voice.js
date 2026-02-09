@@ -475,7 +475,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       // Determine what we need next and ask for it specifically
       // NEW FLOW ORDER: first name → last name → phone → email → Q1 → Q2 → Q3 → confirm
-      if (data.phone && !data.email) {
+      if (data.email_correction_mode) {
+        reply = "I didn't catch that. Let's start fresh - please spell your full email address slowly, letter by letter.";
+      } else if (data.phone && !data.email) {
         reply = "I didn't catch that. Could you please spell out your email address, letter by letter?";
       } else if (data.email && data.email_pending_confirmation) {
         reply = "I didn't catch that. Is that email correct?";

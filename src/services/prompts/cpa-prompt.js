@@ -681,9 +681,9 @@ function getCPAFastResponse(speech, session) {
         collected_data: { phone: formattedPhone }
       };
     } else if (phoneDigits.length > 0 && phoneDigits.length < 10) {
-      // Partial phone number - ask again
+      // Partial phone number - ask again with clearer message
       return {
-        reply: `I need a 10-digit phone number. Could you repeat that please?`,
+        reply: `I only got ${phoneDigits.length} digits. Could you say your 10-digit phone number again, nice and slow?`,
         mode: "general",
         intent: "appointment",
         collected_data: {}
@@ -1075,9 +1075,17 @@ function getCPAFastResponse(speech, session) {
     if (collectedData.email_correction_mode) {
       const mentionsBefore = /\b(before|first|name|username|beginning|start)\b/i.test(lower);
       const mentionsAfter = /\b(after|domain|at|gmail|yahoo|end|second)\b/i.test(lower);
-      const mentionsBoth = /\b(both|all|whole|everything)\b/i.test(lower);
+      const mentionsBoth = /\b(both|all|whole|everything|whole thing|entire)\b/i.test(lower);
 
-      if (mentionsBoth) {
+      // Check if user is just spelling their email directly (bypass the "before/after" question)
+      const hasEmailChars = /[@.]/.test(lower) || /\b(at|dot|gmail|yahoo|outlook|hotmail)\b/i.test(lower);
+
+      if (hasEmailChars) {
+        // User is spelling their email directly - let the email parsing handle it
+        // Clear correction mode so it goes through normal email parsing
+        console.log(`[CPA Fast] User started spelling email in correction mode, switching to normal email parsing`);
+        // Don't return here - let it fall through to email parsing below
+      } else if (mentionsBoth) {
         // Both parts wrong - ask for full email again
         return {
           reply: "No problem. Please spell your full email address slowly, letter by letter.",
@@ -1104,12 +1112,12 @@ function getCPAFastResponse(speech, session) {
           collected_data: { email_pending_confirmation: false, email_correction_mode: false, email_domain_only: true, email_username: currentUsername }
         };
       } else {
-        // Unclear - ask again
+        // Unclear - offer to start fresh with full email
         return {
-          reply: "Is it the first part before the 'at' sign, or the domain part like gmail dot com?",
+          reply: "Let's start fresh. Please spell your full email address slowly, letter by letter.",
           mode: "general",
           intent: "appointment",
-          collected_data: {}
+          collected_data: { email: null, email_pending_confirmation: false, email_correction_mode: false }
         };
       }
     }
