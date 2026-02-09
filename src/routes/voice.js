@@ -744,8 +744,11 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
     // OPTIMIZATION: Lazy-load calendar only when appointment keywords mentioned
     // Saves 100-200ms on non-appointment turns
+    // IMPORTANT: Must match ALL patterns that cpa-prompt.js appointment handler uses
+    // Including: appointment/schedule/book/consultation AND tax-related patterns
     const needsCalendar = !session.cpaAppointmentFlow?.slotsLoaded &&
-      /\b(appointment|schedule|book|available|earliest|soonest|consultation|meet|time|day|monday|tuesday|wednesday|thursday|friday|morning|afternoon)\b/i.test(speech);
+      (/\b(appointment|schedule|book|available|earliest|soonest|consultation|meet|time|day|monday|tuesday|wednesday|thursday|friday|morning|afternoon)\b/i.test(speech) ||
+       /\b(tax|taxes|filing|file|help.*tax|need.*tax)\b/i.test(speech));
 
     if (needsCalendar) {
       console.log('[CPA] Lazy-loading calendar (appointment keywords detected)');
