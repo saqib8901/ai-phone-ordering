@@ -82,6 +82,16 @@ function normalizeEmail(rawEmail) {
     normalized = normalized.replace(/([a-z0-9])-([a-z0-9])/gi, '$1$2');
   }
 
+  // Step 2.5: De-duplicate consecutive identical single letters (STT echo artifact)
+  // "h h" -> "h" (same letter spoken once but transcribed twice)
+  // But keep "h a h" (different letters)
+  // Use backreference to match same letter repeated with space
+  prev = '';
+  while (prev !== normalized) {
+    prev = normalized;
+    normalized = normalized.replace(/\b([a-z])\s+\1\b/gi, '$1');
+  }
+
   // Step 3: Remove spaces between single letters (spelled-out email with spaces)
   // "J O H N" -> "JOHN"
   prev = '';

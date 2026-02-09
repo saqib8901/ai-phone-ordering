@@ -821,6 +821,19 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         }
       }
 
+      // Handle silent mode FIRST - TTS echo or noise detected, don't speak
+      // Check this before creating gather to avoid empty gather issues
+      if (fastResponse.silent) {
+        console.log(`[CPA Fast] Silent mode - waiting for real user input (${fastResponse.intent})`);
+        // Create a gather that just waits for input without saying anything
+        const silentGather = twiml.gather(gatherCPAOpts(session));
+        // Add a 1 second pause to let any TTS echo clear
+        silentGather.pause({ length: 1 });
+        twiml.redirect('/twilio/assistant');
+        log({ path: 'cpa_fast_silent', intent: fastResponse.intent });
+        return res.type('text/xml').send(twiml.toString());
+      }
+
       // Use email-specific gather when asking for email, otherwise use CPA-optimized gather
       const isAskingForEmail = (flow.collectedData.phone && !flow.collectedData.email) ||
                                flow.collectedData.email_pending_confirmation;
@@ -853,15 +866,6 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       }
 
       const gather = twiml.gather(gatherOptions);
-
-      // Handle silent mode - TTS echo or noise detected, don't speak
-      if (fastResponse.silent) {
-        console.log(`[CPA Fast] Silent mode - waiting for real user input (${fastResponse.intent})`);
-        // Just redirect to wait for input, don't say anything
-        twiml.redirect('/twilio/assistant');
-        log({ path: 'cpa_fast_silent', intent: fastResponse.intent });
-        return res.type('text/xml').send(twiml.toString());
-      }
 
       // Add volume guidance if we've had multiple low confidence attempts
       let replyToSpeak = fastResponse.reply;
