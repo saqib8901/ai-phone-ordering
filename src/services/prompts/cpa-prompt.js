@@ -115,8 +115,9 @@ function getCPAPrompt(session, conversationContext = {}) {
   // Contact info (asked after time is confirmed)
   if (!collectedData.first_name && collectedData.preferred_time) needed.push('first name');
   if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
-  if (!collectedData.phone && collectedData.last_name) needed.push('phone number');
-  if (!collectedData.email && collectedData.phone) needed.push('email address');
+  if (collectedData.phone_pending_confirmation) needed.push('phone confirmation');
+  else if (!collectedData.phone && collectedData.last_name) needed.push('phone number');
+  if (!collectedData.email && collectedData.phone && !collectedData.phone_pending_confirmation) needed.push('email address');
   // Intake questions (asked after contact info is collected)
   if (collectedData.is_new_client === undefined && collectedData.email && !collectedData.email_pending_confirmation) needed.push('is_new_client');
   if (!collectedData.tax_type && collectedData.is_new_client !== undefined) needed.push('tax_type');
@@ -690,6 +691,49 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
+  // Helper to format phone number for TTS confirmation
+  // "5551234567" -> "5, 5, 5, 1, 2, 3, 4, 5, 6, 7" for clear reading
+  const formatPhoneForConfirmation = (phone) => {
+    // Format as XXX-XXX-XXXX for natural reading
+    if (phone.length === 10) {
+      return `${phone.substring(0, 3)}, ${phone.substring(3, 6)}, ${phone.substring(6)}`;
+    }
+    // Fallback: read digit by digit
+    return phone.split('').join(', ');
+  };
+
+  // Handle phone confirmation response (YES/NO)
+  if (step === 'collect_info' && collectedData.phone_pending_confirmation && collectedData.pending_phone) {
+    // User is confirming or rejecting the phone number we read back
+    if (/^(yes|yeah|yep|yup|correct|right|that's right|that's correct|exactly|perfect)\b/i.test(lower)) {
+      // Confirmed - set the phone and move to email
+      console.log(`[CPA Fast] Phone confirmed: ${collectedData.pending_phone}`);
+      return {
+        reply: `Great! What's your email address? Please spell it slowly, letter by letter.`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          phone: collectedData.pending_phone,
+          phone_pending_confirmation: null,
+          pending_phone: null
+        }
+      };
+    } else if (/^(no|nope|nah|wrong|incorrect|that's wrong|not right)\b/i.test(lower)) {
+      // Rejected - ask for phone again
+      console.log(`[CPA Fast] Phone rejected, asking again`);
+      return {
+        reply: `No problem. Please say your 10-digit phone number again, nice and slow.`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {
+          phone_pending_confirmation: null,
+          pending_phone: null
+        }
+      };
+    }
+    // If they said something else (maybe gave correct number), try to parse it
+  }
+
   // We have first and last name but need phone
   if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
     // Extract phone number from speech
@@ -713,20 +757,28 @@ function getCPAFastResponse(speech, session) {
     // Valid US phone number is 10 digits
     if (phoneDigits.length === 10) {
       const formattedPhone = phoneDigits;
+      const phoneForTTS = formatPhoneForConfirmation(formattedPhone);
       return {
-        reply: `Got it. What's your email address? Please spell it slowly, letter by letter.`,
+        reply: `I got ${phoneForTTS}. Is that correct?`,
         mode: "general",
         intent: "appointment",
-        collected_data: { phone: formattedPhone }
+        collected_data: {
+          pending_phone: formattedPhone,
+          phone_pending_confirmation: true
+        }
       };
     } else if (phoneDigits.length === 11 && phoneDigits.startsWith('1')) {
       // 11 digits starting with 1 (US country code)
       const formattedPhone = phoneDigits.substring(1);
+      const phoneForTTS = formatPhoneForConfirmation(formattedPhone);
       return {
-        reply: `Got it. What's your email address? Please spell it slowly, letter by letter.`,
+        reply: `I got ${phoneForTTS}. Is that correct?`,
         mode: "general",
         intent: "appointment",
-        collected_data: { phone: formattedPhone }
+        collected_data: {
+          pending_phone: formattedPhone,
+          phone_pending_confirmation: true
+        }
       };
     } else if (phoneDigits.length > 0 && phoneDigits.length < 10) {
       // Partial phone number - ask again with clearer message
