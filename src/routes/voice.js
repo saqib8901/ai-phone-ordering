@@ -468,7 +468,40 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     let reply;
     const lang = session.langKey || 'en';
 
-    if (session.clarificationAttempts === 1) {
+    // CPA agents get context-aware no-speech responses on ALL attempts
+    if (isCPAAgent) {
+      const flow = session.cpaAppointmentFlow || {};
+      const data = flow.collectedData || {};
+
+      // Determine what we need next and ask for it specifically
+      // NEW FLOW ORDER: first name → last name → phone → email → Q1 → Q2 → Q3 → confirm
+      if (data.phone && !data.email) {
+        reply = "I didn't catch that. Could you please spell out your email address, letter by letter?";
+      } else if (data.email && data.email_pending_confirmation) {
+        reply = "I didn't catch that. Is that email correct?";
+      } else if (data.last_name && !data.phone) {
+        reply = "I didn't catch that. What's the best phone number to reach you at?";
+      } else if (data.first_name && !data.last_name) {
+        reply = "I didn't catch that. And what's your last name?";
+      } else if (data.preferred_time && !data.first_name) {
+        reply = "I didn't catch that. Can I get your first name please?";
+      } else if (data.tax_type && !data.referral_source) {
+        reply = "I didn't catch that. How did you hear about us?";
+      } else if (data.is_new_client !== undefined && !data.tax_type) {
+        reply = "I didn't catch that. What is the reason for your call?";
+      } else if (data.email && !data.email_pending_confirmation && data.is_new_client === undefined) {
+        reply = "I didn't catch that. Is this your first time filing with us?";
+      } else if (flow.earliestSlot && !data.preferred_time) {
+        reply = "I didn't catch that. What day and time works best for you?";
+      } else {
+        reply = "I didn't catch that. Would you like to schedule an appointment, leave a message, or ask a question?";
+      }
+
+      // After multiple attempts, add volume guidance
+      if (session.clarificationAttempts >= 2) {
+        reply = reply.replace("I didn't catch that.", "I'm still having trouble hearing you.");
+      }
+    } else if (session.clarificationAttempts === 1) {
       if (lang === 'es') {
         reply = "No escuché nada. ¿Sigues ahí?";
       } else if (lang === 'zh') {
@@ -495,50 +528,20 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         reply = "I'm still having trouble hearing you clearly. Would you like to try calling back, or would you prefer to leave a voicemail?";
       }
     } else {
-      // CPA agents - figure out what we were asking and repeat it
-      if (isCPAAgent) {
-        const flow = session.cpaAppointmentFlow || {};
-        const data = flow.collectedData || {};
-
-        // Determine what we need next and ask for it specifically
-        // NEW FLOW ORDER: first name → last name → phone → email → Q1 → Q2 → Q3 → confirm
-        if (data.phone && !data.email) {
-          reply = "I'm still here. Could you please spell out your email address, letter by letter?";
-        } else if (data.email && data.email_pending_confirmation) {
-          reply = "I'm still here. Is that email correct?";
-        } else if (data.last_name && !data.phone) {
-          reply = "I'm still here. What's the best phone number to reach you at?";
-        } else if (data.first_name && !data.last_name) {
-          reply = "I'm still here. And what's your last name?";
-        } else if (data.preferred_time && !data.first_name) {
-          reply = "I'm still here. Can I get your first name please?";
-        } else if (data.tax_type && !data.referral_source) {
-          reply = "I'm still here. How did you hear about us?";
-        } else if (data.is_new_client !== undefined && !data.tax_type) {
-          reply = "I'm still here. What is the reason for your call?";
-        } else if (data.email && !data.email_pending_confirmation && data.is_new_client === undefined) {
-          reply = "I'm still here. Is this your first time filing with us?";
-        } else if (flow.earliestSlot && !data.preferred_time) {
-          reply = "I'm still here. What day and time works best for you?";
-        } else {
-          // Don't repeat the greeting - offer specific options instead
-          reply = "I'm still here. Would you like to schedule an appointment, leave a message, or ask a question?";
-        }
+      // Non-CPA agents - context aware for orders (attempt 3)
+      const need = nextMissingSlot(session.order);
+      if (lang === 'es') {
+        reply = need
+          ? `Déjame preguntarte esto: ${need.prompt}`
+          : "Intentemos esto - ¿qué te gustaría pedir?";
+      } else if (lang === 'zh') {
+        reply = need
+          ? `让我问你这个：${need.prompt}`
+          : "让我们试试这个 - 你想点什么？";
       } else {
-        const need = nextMissingSlot(session.order);
-        if (lang === 'es') {
-          reply = need
-            ? `Déjame preguntarte esto: ${need.prompt}`
-            : "Intentemos esto - ¿qué te gustaría pedir?";
-        } else if (lang === 'zh') {
-          reply = need
-            ? `让我问你这个：${need.prompt}`
-            : "让我们试试这个 - 你想点什么？";
-        } else {
-          reply = need
-            ? `Let me ask you this: ${need.prompt}`
-            : "Let's try this - what would you like to order?";
-        }
+        reply = need
+          ? `Let me ask you this: ${need.prompt}`
+          : "Let's try this - what would you like to order?";
       }
     }
 
