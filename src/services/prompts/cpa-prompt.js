@@ -877,8 +877,30 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // Let OpenAI handle other responses when we need phone
-    return null;
+    // SMOOTHNESS FIX: Don't fall through to OpenAI for unclear speech while expecting phone
+    // This prevents "I didn't get that" responses from OpenAI when there's noise/mumbling
+    // Instead, gently re-prompt for the phone number
+    const trimmedLower = lower.trim();
+
+    // If it's very short unclear speech (likely noise/mumbling), silently re-prompt
+    if (trimmedLower.length <= 3) {
+      console.log(`[CPA Fast] Ignoring short unclear speech "${trimmedLower}" while waiting for phone`);
+      return {
+        reply: `What's the best phone number to reach you?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
+    // For longer unclear speech, acknowledge and ask again
+    console.log(`[CPA Fast] Got unclear speech "${trimmedLower}" while waiting for phone, re-prompting`);
+    return {
+      reply: `Sorry, I need your phone number. Could you say your 10-digit phone number?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // Helper to format email for natural phone confirmation
