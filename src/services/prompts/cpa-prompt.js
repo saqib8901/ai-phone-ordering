@@ -1521,12 +1521,17 @@ function getCPAFastResponse(speech, session) {
     // Appointment request
     // Note: Don't use \b after tax patterns since "taxes" won't match
     if (/\b(appointment|schedule|book|consultation)\b|help.*tax|file.*tax|need.*tax/i.test(lower)) {
+      console.log(`[CPA Fast] Appointment request detected: "${lower}"`);
+      console.log(`[CPA Fast] flow.earliestSlot: ${flow.earliestSlot ? JSON.stringify(flow.earliestSlot) : 'NULL'}`);
+      console.log(`[CPA Fast] flow.slotsLoaded: ${flow.slotsLoaded}, flow.availabilityChecked: ${flow.availabilityChecked}`);
+
       // Check if user mentioned a specific date/time
       const mentionedSpecificTime = /\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|this week|next week|\d{1,2}\s*(am|pm))\b/i.test(lower);
 
       if (mentionedSpecificTime && flow.availableSlots && flow.availableSlots.length > 0) {
         // User mentioned a specific time - try to match it (handled below in day/time section)
         // Let the day/time matching logic handle this
+        console.log(`[CPA Fast] User mentioned specific time, deferring to day/time matcher`);
         return null;
       }
 
