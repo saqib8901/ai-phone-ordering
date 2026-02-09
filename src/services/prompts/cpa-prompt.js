@@ -370,7 +370,7 @@ function getCPAFastResponse(speech, session) {
       // If we have name but not email
       if (!collectedData.email) {
         return {
-          reply: `Great! What's your email address?`,
+          reply: `Great! What's your email address? Please spell it slowly, letter by letter.`,
           mode: "general",
           intent: "appointment",
           collected_data: {
@@ -547,7 +547,7 @@ function getCPAFastResponse(speech, session) {
     if (extracted) {
       if (extracted.lastName) {
         return {
-          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's your email address?`,
+          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's your email address? Please spell it slowly, letter by letter.`,
           mode: "general",
           intent: "appointment",
           collected_data: { first_name: extracted.firstName, last_name: extracted.lastName }
@@ -576,7 +576,7 @@ function getCPAFastResponse(speech, session) {
     if (lastNameMatch && !notNames.includes(lastNameMatch[1].toLowerCase())) {
       const lastName = lastNameMatch[1].charAt(0).toUpperCase() + lastNameMatch[1].slice(1);
       return {
-        reply: `Thanks ${collectedData.first_name} ${lastName}! What's your email address?`,
+        reply: `Thanks ${collectedData.first_name} ${lastName}! What's your email address? Please spell it slowly, letter by letter.`,
         mode: "general",
         intent: "appointment",
         collected_data: { last_name: lastName }
