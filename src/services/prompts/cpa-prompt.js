@@ -223,11 +223,13 @@ function getCPAFastResponse(speech, session) {
 
   if (isTTSEcho) {
     console.log(`[CPA Fast] Ignoring TTS echo: "${speech.substring(0, 40)}"`);
-    // Re-ask what they need
+    // Return silent mode - don't say anything, just wait for real user input
+    // This prevents echo loop where our response also gets picked up
     return {
-      reply: "Hi there! How can I help you today? Would you like to schedule an appointment, leave a message, or ask a question?",
+      reply: null,
+      silent: true,  // Signal to voice.js to NOT speak
       mode: "general",
-      intent: "greeting_retry",
+      intent: "tts_echo",
       collected_data: {}
     };
   }
@@ -236,10 +238,12 @@ function getCPAFastResponse(speech, session) {
   // Single word like "call" or "the" with trailing dots is likely noise
   if (lower.length <= 7 && /^(call|the|a|an|i|um|uh)\.{0,}$/i.test(lower)) {
     console.log(`[CPA Fast] Ignoring noise: "${speech}"`);
+    // Also use silent mode for noise
     return {
-      reply: "I'm sorry, I didn't catch that. How can I help you today?",
+      reply: null,
+      silent: true,
       mode: "general",
-      intent: "unclear",
+      intent: "noise",
       collected_data: {}
     };
   }

@@ -854,6 +854,15 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       const gather = twiml.gather(gatherOptions);
 
+      // Handle silent mode - TTS echo or noise detected, don't speak
+      if (fastResponse.silent) {
+        console.log(`[CPA Fast] Silent mode - waiting for real user input (${fastResponse.intent})`);
+        // Just redirect to wait for input, don't say anything
+        twiml.redirect('/twilio/assistant');
+        log({ path: 'cpa_fast_silent', intent: fastResponse.intent });
+        return res.type('text/xml').send(twiml.toString());
+      }
+
       // Add volume guidance if we've had multiple low confidence attempts
       let replyToSpeak = fastResponse.reply;
       if (session.addVolumeGuidance) {
