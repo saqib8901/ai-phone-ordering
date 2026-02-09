@@ -208,6 +208,24 @@ function getCPAFastResponse(speech, session) {
   console.log(`[CPA Fast] Step: ${step}, preferred_time: ${collectedData.preferred_time ? 'SET' : 'NOT SET'}, is_new_client: ${collectedData.is_new_client}, tax_type: ${collectedData.tax_type}, referral: ${collectedData.referral_source}, first_name: ${collectedData.first_name}`);
   console.log(`[CPA Fast] Speech: "${speech.substring(0, 50)}..."`);
 
+  // ============================================================
+  // TTS ECHO DETECTION - Filter out AI greeting being echoed back
+  // ============================================================
+  // The AI says "Thanks for calling Ahad and Co. How can I help you today?"
+  // Sometimes Twilio STT picks this up as user speech. Ignore it.
+  if (/^thank(s| you) for calling/i.test(lower) ||
+      /^(how may|how can|how do) (i|we) help/i.test(lower) ||
+      /^ahad and co/i.test(lower)) {
+    console.log(`[CPA Fast] Ignoring TTS echo: "${speech.substring(0, 40)}"`);
+    // Re-ask what they need
+    return {
+      reply: "Hi there! How can I help you today? Would you like to schedule an appointment, leave a message, or ask a question?",
+      mode: "general",
+      intent: "greeting_retry",
+      collected_data: {}
+    };
+  }
+
   // Words that are NOT names (used throughout)
   const notNames = ['yes', 'no', 'hi', 'hello', 'hey', 'sure', 'okay', 'yeah', 'the', 'and', 'for', 'can', 'you', 'my', 'is', 'it', 'this', 'that', 'what', 'how', 'when', 'where', 'who', 'why', 'appointment', 'schedule', 'book', 'tax', 'taxes', 'help', 'need', 'want', 'would', 'like', 'please', 'thanks', 'thank', 'ok', 'great', 'perfect', 'good', 'fine', 'morning', 'afternoon', 'evening', 'today', 'tomorrow', 'calling', 'call'];
 
