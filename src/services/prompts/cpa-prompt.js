@@ -1803,7 +1803,12 @@ function getCPAFastResponse(speech, session) {
   // PRIORITY 5: GOODBYE (any time)
   // ============================================================
 
-  if (/^(goodbye|bye|thank you|thanks|that's all|have a good|take care)\b/i.test(lower)) {
+  // Be careful with "thanks" - it could be TTS echo of AI greeting "Thanks for calling..."
+  // Only match if it's a clear goodbye, not "thanks for calling" which is the AI's own greeting
+  const isGoodbye = /^(goodbye|bye|that's all|have a good|take care)\b/i.test(lower) ||
+    /^thank(s| you)\b(?! for calling)/i.test(lower);  // "thanks" or "thank you" but NOT "thanks for calling"
+
+  if (isGoodbye) {
     return {
       reply: "Thanks for calling Ahad and Co. Have a great day!",
       mode: "general",
