@@ -697,19 +697,26 @@ function getCPAFastResponse(speech, session) {
 
   // We have first name but need last name
   if (step === 'collect_info' && collectedData.first_name && !collectedData.last_name) {
-    // Single word response that could be a last name
-    const lastNameMatch = lower.match(/^([a-z]{2,})$/i);
+    // Match single or multi-word last names (e.g., "Smith", "Van Der Berg", "Scams shams")
+    const lastNameMatch = lower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
     const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
 
-    if (lastNameMatch && !notNames.includes(lastNameMatch[1].toLowerCase())) {
-      const lastName = lastNameMatch[1].charAt(0).toUpperCase() + lastNameMatch[1].slice(1);
-      // Got last name - ask for phone next
-      return {
-        reply: `Thanks ${collectedData.first_name} ${lastName}! What's the best phone number to reach you?`,
-        mode: "general",
-        intent: "appointment",
-        collected_data: { last_name: lastName }
-      };
+    if (lastNameMatch) {
+      // Check that none of the words are common non-name words
+      const words = lastNameMatch[1].split(/\s+/);
+      const isValid = !words.some(w => notNames.includes(w.toLowerCase()));
+
+      if (isValid) {
+        // Capitalize each word in the last name
+        const lastName = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+        // Got last name - ask for phone next
+        return {
+          reply: `Thanks ${collectedData.first_name} ${lastName}! What's the best phone number to reach you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { last_name: lastName }
+        };
+      }
     }
 
     // Let OpenAI handle other responses when we need last name
@@ -717,13 +724,17 @@ function getCPAFastResponse(speech, session) {
   }
 
   // Helper to format phone number for TTS confirmation
-  // "5551234567" -> "5, 5, 5, 1, 2, 3, 4, 5, 6, 7" for clear reading
+  // Read each digit individually to prevent TTS from saying "nine hundred twenty nine"
+  // "9293786762" -> "9, 2, 9... 3, 7, 8... 6, 7, 6, 2"
   const formatPhoneForConfirmation = (phone) => {
-    // Format as XXX-XXX-XXXX for natural reading
     if (phone.length === 10) {
-      return `${phone.substring(0, 3)}, ${phone.substring(3, 6)}, ${phone.substring(6)}`;
+      // Split into area code, prefix, line with pauses between groups
+      const area = phone.substring(0, 3).split('').join(', ');
+      const prefix = phone.substring(3, 6).split('').join(', ');
+      const line = phone.substring(6).split('').join(', ');
+      return `${area}... ${prefix}... ${line}`;
     }
-    // Fallback: read digit by digit
+    // Fallback: read digit by digit with commas
     return phone.split('').join(', ');
   };
 
