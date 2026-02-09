@@ -115,7 +115,8 @@ function getCPAPrompt(session, conversationContext = {}) {
   // Contact info (asked after time is confirmed)
   if (!collectedData.first_name && collectedData.preferred_time) needed.push('first name');
   if (!collectedData.last_name && collectedData.first_name) needed.push('last name');
-  if (!collectedData.email && collectedData.last_name) needed.push('email address');
+  if (!collectedData.phone && collectedData.last_name) needed.push('phone number');
+  if (!collectedData.email && collectedData.phone) needed.push('email address');
   // Intake questions (asked after contact info is collected)
   if (collectedData.is_new_client === undefined && collectedData.email && !collectedData.email_pending_confirmation) needed.push('is_new_client');
   if (!collectedData.tax_type && collectedData.is_new_client !== undefined) needed.push('tax_type');
@@ -367,7 +368,19 @@ function getCPAFastResponse(speech, session) {
           }
         };
       }
-      // If we have name but not email
+      // If we have name but not phone
+      if (!collectedData.phone) {
+        return {
+          reply: `Great! What's the best phone number to reach you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: {
+            preferred_date: slot.date || null,
+            preferred_time: buildSlotISODateTime(slot)
+          }
+        };
+      }
+      // If we have phone but not email
       if (!collectedData.email) {
         return {
           reply: `Great! What's your email address? Please spell it slowly, letter by letter.`,
@@ -546,8 +559,9 @@ function getCPAFastResponse(speech, session) {
 
     if (extracted) {
       if (extracted.lastName) {
+        // Got both names - ask for phone next
         return {
-          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's your email address? Please spell it slowly, letter by letter.`,
+          reply: `Great, ${extracted.firstName} ${extracted.lastName}. What's the best phone number to reach you?`,
           mode: "general",
           intent: "appointment",
           collected_data: { first_name: extracted.firstName, last_name: extracted.lastName }
@@ -575,8 +589,9 @@ function getCPAFastResponse(speech, session) {
 
     if (lastNameMatch && !notNames.includes(lastNameMatch[1].toLowerCase())) {
       const lastName = lastNameMatch[1].charAt(0).toUpperCase() + lastNameMatch[1].slice(1);
+      // Got last name - ask for phone next
       return {
-        reply: `Thanks ${collectedData.first_name} ${lastName}! What's your email address? Please spell it slowly, letter by letter.`,
+        reply: `Thanks ${collectedData.first_name} ${lastName}! What's the best phone number to reach you?`,
         mode: "general",
         intent: "appointment",
         collected_data: { last_name: lastName }
@@ -584,6 +599,58 @@ function getCPAFastResponse(speech, session) {
     }
 
     // Let OpenAI handle other responses when we need last name
+    return null;
+  }
+
+  // We have first and last name but need phone
+  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
+    // Extract phone number from speech
+    // Handle "this one" / "this number" - caller's number (handled in voice.js)
+    // Handle digits spoken naturally
+    let phoneDigits = lower.replace(/[^0-9]/g, '');
+
+    // Also handle spelled out numbers
+    const numberWords = {
+      'zero': '0', 'one': '1', 'two': '2', 'three': '3', 'four': '4',
+      'five': '5', 'six': '6', 'seven': '7', 'eight': '8', 'nine': '9',
+      'oh': '0', 'o': '0'
+    };
+
+    let speechWithDigits = lower;
+    for (const [word, digit] of Object.entries(numberWords)) {
+      speechWithDigits = speechWithDigits.replace(new RegExp(`\\b${word}\\b`, 'gi'), digit);
+    }
+    phoneDigits = speechWithDigits.replace(/[^0-9]/g, '');
+
+    // Valid US phone number is 10 digits
+    if (phoneDigits.length === 10) {
+      const formattedPhone = phoneDigits;
+      return {
+        reply: `Got it. What's your email address? Please spell it slowly, letter by letter.`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { phone: formattedPhone }
+      };
+    } else if (phoneDigits.length === 11 && phoneDigits.startsWith('1')) {
+      // 11 digits starting with 1 (US country code)
+      const formattedPhone = phoneDigits.substring(1);
+      return {
+        reply: `Got it. What's your email address? Please spell it slowly, letter by letter.`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { phone: formattedPhone }
+      };
+    } else if (phoneDigits.length > 0 && phoneDigits.length < 10) {
+      // Partial phone number - ask again
+      return {
+        reply: `I need a 10-digit phone number. Could you repeat that please?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: {}
+      };
+    }
+
+    // Let OpenAI handle other responses when we need phone
     return null;
   }
 
@@ -699,8 +766,8 @@ function getCPAFastResponse(speech, session) {
     }
   }
 
-  // We have name but need email (NEW FLOW: first name → last name → email → intake questions)
-  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.email) {
+  // We have name and phone but need email (NEW FLOW: first name → last name → phone → email → intake questions)
+  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     let normalizedEmail = lower.trim();
 
     // Step 1: Handle common speech patterns and STT mishearings
@@ -900,29 +967,14 @@ function getCPAFastResponse(speech, session) {
   // ============================================================
 
   if (collectedData.email && collectedData.email_pending_confirmation) {
-    // Yes to email confirmation -> proceed to full confirmation
+    // Yes to email confirmation -> proceed to intake questions (Q1: new/returning client)
+    // NEW FLOW: first name → last name → phone → email → Q1 → Q2 → Q3 → confirm
     if (/^(yes|yeah|yep|correct|that's right|right|that's correct|yup)\b/i.test(lower)) {
-      const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
-
-      // Include appointment date/time in confirmation
-      let appointmentInfo = '';
-      if (collectedData.preferred_time) {
-        const apptDate = new Date(collectedData.preferred_time);
-        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-        appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
-      } else if (flow.earliestSlot) {
-        const apptDate = parseSlotDate(flow.earliestSlot);
-        const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-        const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-        appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
-      }
-
       return {
-        reply: `Great! Let me confirm everything: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}, ${collectedData.email}${appointmentInfo}. Is that all correct?`,
+        reply: `Perfect! Just a few quick questions. Is this your first time filing with us?`,
         mode: "general",
         intent: "appointment",
-        collected_data: { email_pending_confirmation: false }  // Clear the flag
+        collected_data: { email_pending_confirmation: false }  // Clear the flag, proceed to Q1
       };
     }
 
@@ -951,24 +1003,9 @@ function getCPAFastResponse(speech, session) {
     // Handle user response to "skip email" offer
     if (collectedData.email_skip_offered) {
       if (/^(yes|yeah|sure|okay|ok|that's fine|fine|continue)\b/i.test(lower)) {
-        // User wants to skip email - use placeholder and proceed to confirmation
-        const formattedPhone = `${collectedData.phone.slice(0,3)}-${collectedData.phone.slice(3,6)}-${collectedData.phone.slice(6)}`;
-
-        let appointmentInfo = '';
-        if (collectedData.preferred_time) {
-          const apptDate = new Date(collectedData.preferred_time);
-          const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-          const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-          appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
-        } else if (flow.earliestSlot) {
-          const apptDate = parseSlotDate(flow.earliestSlot);
-          const dateStr = apptDate.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
-          const timeStr = apptDate.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-          appointmentInfo = `, appointment on ${dateStr} at ${timeStr}`;
-        }
-
+        // User wants to skip email - use placeholder and proceed to intake questions (Q1)
         return {
-          reply: `No problem! Let me confirm: ${collectedData.first_name} ${collectedData.last_name}, ${formattedPhone}${appointmentInfo}. Is that correct?`,
+          reply: `No problem! Just a few quick questions. Is this your first time filing with us?`,
           mode: "general",
           intent: "appointment",
           collected_data: { email: 'not_provided@placeholder.com', email_pending_confirmation: false, email_skip_offered: false }

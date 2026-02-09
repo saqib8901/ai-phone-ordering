@@ -501,19 +501,22 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
         const data = flow.collectedData || {};
 
         // Determine what we need next and ask for it specifically
+        // NEW FLOW ORDER: first name → last name → phone → email → Q1 → Q2 → Q3 → confirm
         if (data.phone && !data.email) {
           reply = "I'm still here. Could you please spell out your email address, letter by letter?";
+        } else if (data.email && data.email_pending_confirmation) {
+          reply = "I'm still here. Is that email correct?";
         } else if (data.last_name && !data.phone) {
           reply = "I'm still here. What's the best phone number to reach you at?";
         } else if (data.first_name && !data.last_name) {
           reply = "I'm still here. And what's your last name?";
-        } else if (data.referral_source && !data.first_name) {
+        } else if (data.preferred_time && !data.first_name) {
           reply = "I'm still here. Can I get your first name please?";
         } else if (data.tax_type && !data.referral_source) {
           reply = "I'm still here. How did you hear about us?";
         } else if (data.is_new_client !== undefined && !data.tax_type) {
           reply = "I'm still here. What is the reason for your call?";
-        } else if (data.preferred_time && data.is_new_client === undefined) {
+        } else if (data.email && !data.email_pending_confirmation && data.is_new_client === undefined) {
           reply = "I'm still here. Is this your first time filing with us?";
         } else if (flow.earliestSlot && !data.preferred_time) {
           reply = "I'm still here. What day and time works best for you?";
