@@ -2109,6 +2109,11 @@ function getCPAFastResponse(speech, session) {
   const messageData = messageFlow.collectedData || {};
   const isInMessageFlow = session?.cpaIntent === 'message' || messageFlow.step;
 
+  // Debug logging for message flow state
+  if (isInMessageFlow) {
+    console.log(`[CPA Fast] MESSAGE FLOW - first_name=${messageData.first_name || 'null'}, last_name=${messageData.last_name || 'null'}, phone=${messageData.phone || 'null'}, email=${messageData.email || 'null'}, awaiting=${messageData.awaiting_message || false}, captured=${messageData.message_captured || false}`);
+  }
+
   // TRIGGER: User wants to leave a message
   if (/\b(leave.*message|take.*message)\b/i.test(lower) ||
       (/\bmessage\b/i.test(lower) && !isInMessageFlow)) {

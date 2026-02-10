@@ -854,7 +854,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       // MESSAGE FLOW: Merge collected data into message flow
       if (fastResponse.intent === 'message' || session.cpaIntent === 'message') {
+        console.log(`[Voice] MESSAGE FLOW - intent: ${fastResponse.intent}, cpaIntent: ${session.cpaIntent}`);
+
         if (!session.cpaMessageFlow) {
+          console.log(`[Voice] Initializing message flow`);
           session.cpaMessageFlow = {
             step: 'collect_info',
             collectedData: {},
@@ -864,13 +867,14 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
         // Merge collected_data into message flow
         if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
+          console.log(`[Voice] Merging message data:`, JSON.stringify(fastResponse.collected_data));
           Object.keys(fastResponse.collected_data).forEach(key => {
             const val = fastResponse.collected_data[key];
             if (val !== null && val !== '' && val !== undefined) {
               session.cpaMessageFlow.collectedData[key] = val;
             }
           });
-          console.log(`[Voice] Message flow data:`, JSON.stringify(session.cpaMessageFlow.collectedData));
+          console.log(`[Voice] Message flow state:`, JSON.stringify(session.cpaMessageFlow.collectedData));
         }
 
         // Check if message was captured - trigger GHL sync and hang up
