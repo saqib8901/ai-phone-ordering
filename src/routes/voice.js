@@ -860,6 +860,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       if (fastResponse.intent === 'message' || session.cpaIntent === 'message') {
         console.log(`[Voice] MESSAGE FLOW - intent: ${fastResponse.intent}, cpaIntent: ${session.cpaIntent}`);
 
+        // CRITICAL: Ensure cpaIntent stays 'message' for subsequent turns
+        // This prevents the message flow from being lost between webhook calls
+        session.cpaIntent = 'message';
+
         if (!session.cpaMessageFlow) {
           console.log(`[Voice] Initializing message flow`);
           session.cpaMessageFlow = {
