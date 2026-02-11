@@ -905,6 +905,7 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
   // The flow is: collect info → prompt for message → capture message → save to GHL
   if ((hasMessage || isConfirmed) && hasName && hasPhone && !flow.sent) {
     try {
+      const reason = data.msg_reason || data.message_content?.substring(0, 100) || 'Callback requested';
       console.log(`[CPA Flow] Sending message from ${data.first_name}: "${data.message_content?.substring(0, 50)}..."`);
 
       // Send webhook notification
@@ -915,11 +916,14 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
           last_name: data.last_name || '',
           phone: data.phone,
           email: data.email || '',
-          reason: data.reason || 'Callback requested',
+          reason: reason,
+          message: data.message_content || '',
+          is_new_client: data.msg_is_new_client,
+          referral_source: data.msg_referral,
           is_returning_client: isReturningClient(data.phone, session.tenantId)
         },
         callSid,
-        `Message from ${data.first_name}: ${data.reason || 'Callback'}`
+        `Message from ${data.first_name}: ${reason}`
       );
 
       // Create GHL contact with message/transcript (no appointment)
@@ -980,17 +984,21 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
               noteContent += `Reason: ${data.reason}\n`;
             }
 
-            // Add intake questions if collected
-            if (data.is_new_client !== undefined || data.tax_type || data.referral_source) {
+            // Add intake questions if collected (message flow uses msg_ prefix)
+            const isNewClient = data.msg_is_new_client !== undefined ? data.msg_is_new_client : data.is_new_client;
+            const reasonForCall = data.msg_reason || data.tax_type;
+            const referralSource = data.msg_referral || data.referral_source;
+
+            if (isNewClient !== undefined || reasonForCall || referralSource) {
               noteContent += '\n─── Intake Questions ───\n\n';
-              if (data.is_new_client !== undefined) {
-                noteContent += `New Client: ${data.is_new_client ? 'Yes' : 'No'}\n`;
+              if (isNewClient !== undefined) {
+                noteContent += `New Client: ${isNewClient ? 'Yes' : 'No'}\n`;
               }
-              if (data.tax_type) {
-                noteContent += `Tax Type: ${data.tax_type}\n`;
+              if (reasonForCall) {
+                noteContent += `Reason for Call: ${reasonForCall}\n`;
               }
-              if (data.referral_source) {
-                noteContent += `How They Heard About Us: ${data.referral_source}\n`;
+              if (referralSource) {
+                noteContent += `How They Heard About Us: ${referralSource}\n`;
               }
             }
 

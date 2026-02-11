@@ -2244,42 +2244,123 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
-  // MESSAGE FLOW: Collect email
+  // MESSAGE FLOW: Collect email (use Deepgram for better transcription)
   if (isInMessageFlow && messageData.phone && !messageData.email) {
     // Skip email if user says so
-    if (/\b(skip|no email|don't have|none|no)\b/i.test(lower) && lower.length < 15) {
+    if (/\b(skip|no email|don't have|none)\b/i.test(lower) && lower.length < 20) {
       return {
-        reply: `No problem. You can leave your message now. I'll be listening.`,
+        reply: `No problem. Is this your first time contacting Ahad and Co?`,
         mode: "message",
         intent: "message",
-        collected_data: { email: 'skipped', awaiting_message: true }
+        collected_data: { email: 'skipped' }
       };
     }
 
+    // Check for Deepgram transcript (better quality for spelled email)
+    const deepgramTranscript = session?.deepgramEmailTranscript;
+    const transcriptToUse = deepgramTranscript || lower;
+
     // Try to extract email
-    const emailMatch = lower.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+    const emailMatch = transcriptToUse.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
     if (emailMatch) {
       return {
-        reply: `Got it. You can leave your message now. I'll be listening.`,
+        reply: `Got it, ${emailMatch[0]}. Is this your first time contacting Ahad and Co?`,
         mode: "message",
         intent: "message",
-        collected_data: { email: emailMatch[0], awaiting_message: true }
+        collected_data: { email: emailMatch[0] },
+        use_deepgram_for_email: true  // Signal to voice.js to use Deepgram
       };
     }
 
     // Handle spelled out email using normalizeEmail from cpa-flow-handler
-    if (lower.includes('at') || lower.includes('@') || /\b(dot|period)\b/i.test(lower)) {
-      const normalizedEmail = normalizeEmail(lower);
+    if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period)\b/i.test(transcriptToUse)) {
+      const normalizedEmail = normalizeEmail(transcriptToUse);
       if (normalizedEmail && normalizedEmail.includes('@')) {
         return {
-          reply: `Got it, ${normalizedEmail}. You can leave your message now. I'll be listening.`,
+          reply: `Got it, ${normalizedEmail}. Is this your first time contacting Ahad and Co?`,
           mode: "message",
           intent: "message",
-          collected_data: { email: normalizedEmail, awaiting_message: true }
+          collected_data: { email: normalizedEmail },
+          use_deepgram_for_email: true
         };
       }
     }
 
+    // Return null to trigger Deepgram/longer wait
+    return null;
+  }
+
+  // MESSAGE FLOW Q1: Is this your first time contacting us?
+  if (isInMessageFlow && messageData.email && messageData.msg_is_new_client === undefined) {
+    // Yes responses
+    if (/^(yes|yeah|yep|first time|new|never)\b/i.test(lower)) {
+      return {
+        reply: "Welcome! What is the reason for your call today?",
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_is_new_client: true }
+      };
+    }
+    // No responses (returning contact)
+    if (/^(no|nope|returning|been here|contacted before|called before)\b/i.test(lower)) {
+      return {
+        reply: "Great to hear from you again! What is the reason for your call today?",
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_is_new_client: false }
+      };
+    }
+    return null;
+  }
+
+  // MESSAGE FLOW Q2: What is the reason for your call?
+  if (isInMessageFlow && messageData.msg_is_new_client !== undefined && !messageData.msg_reason) {
+    // Store their reason and ask how they heard about us
+    if (lower.length > 2 && lower.length < 300) {
+      const reason = speech.charAt(0).toUpperCase() + speech.slice(1);
+      return {
+        reply: "Got it. How did you hear about us?",
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_reason: reason.substring(0, 200) }
+      };
+    }
+    return null;
+  }
+
+  // MESSAGE FLOW Q3: How did you hear about us?
+  if (isInMessageFlow && messageData.msg_reason && !messageData.msg_referral) {
+    // Common referral sources
+    const referralPatterns = [
+      { pattern: /\b(google|search|online|internet|website)\b/i, source: 'Google/Online' },
+      { pattern: /\b(yelp)\b/i, source: 'Yelp' },
+      { pattern: /\b(friend|family|relative|referral|someone|coworker|colleague)\b/i, source: 'Referral' },
+      { pattern: /\b(facebook|instagram|social media|tiktok)\b/i, source: 'Social Media' },
+      { pattern: /\b(drive|drove|driving|walked|walk|sign|saw)\b/i, source: 'Drove/Walked By' },
+      { pattern: /\b(repeat|returning|before|last year)\b/i, source: 'Returning Client' }
+    ];
+
+    for (const { pattern, source } of referralPatterns) {
+      if (pattern.test(lower)) {
+        return {
+          reply: `Great! Now you can leave your message. Go ahead, I'm listening.`,
+          mode: "message",
+          intent: "message",
+          collected_data: { msg_referral: source, awaiting_message: true }
+        };
+      }
+    }
+
+    // If no pattern matched, store exact response
+    if (lower.length > 1 && lower.length < 100) {
+      const referral = speech.charAt(0).toUpperCase() + speech.slice(1);
+      return {
+        reply: `Got it! Now you can leave your message. Go ahead, I'm listening.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_referral: referral.substring(0, 100), awaiting_message: true }
+      };
+    }
     return null;
   }
 
@@ -2289,13 +2370,12 @@ function getCPAFastResponse(speech, session) {
     if (lower.length > 5 && !/^(yes|no|ok|okay|sure|yeah|yep|got it)$/i.test(lower)) {
       console.log(`[CPA Fast] Captured message content: "${speech.substring(0, 100)}..."`);
       return {
-        reply: `Got your message. Someone will be with you soon. Thanks for calling Ahad and Co!`,
+        reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
         mode: "message",
         intent: "message",
         collected_data: {
           message_content: speech,
-          message_captured: true,
-          reason: speech.substring(0, 200)
+          message_captured: true
         }
       };
     }

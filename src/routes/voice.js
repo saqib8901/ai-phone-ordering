@@ -928,24 +928,28 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
       // Check if we're in message flow awaiting message content (use longer timeout)
       const messageFlow = session.cpaMessageFlow || {};
-      const isAwaitingMessage = messageFlow.collectedData?.awaiting_message && !messageFlow.collectedData?.message_content;
+      const msgData = messageFlow.collectedData || {};
+      const isAwaitingMessage = msgData.awaiting_message && !msgData.message_content;
 
-      // Use email-specific gather when asking for email, otherwise use CPA-optimized gather
-      const isAskingForEmail = (flow.collectedData.phone && !flow.collectedData.email) ||
+      // Use email-specific gather when asking for email (appointment or message flow)
+      const isAskingForEmailAppt = (flow.collectedData.phone && !flow.collectedData.email) ||
                                flow.collectedData.email_pending_confirmation;
+      const isAskingForEmailMsg = session.cpaIntent === 'message' && msgData.phone && !msgData.email;
+      const isAskingForEmail = isAskingForEmailAppt || isAskingForEmailMsg;
 
       // Select appropriate gather options: message > email > default CPA
       let gatherOptions;
       if (isAwaitingMessage) {
         gatherOptions = gatherMessageOpts(session);
-        console.log(`[Voice] Using message gather (10s silence timeout) for message recording`);
+        console.log(`[Voice] Using message gather (20s silence timeout) for message recording`);
       } else if (isAskingForEmail) {
         gatherOptions = gatherEmailOpts(session);
+        console.log(`[Voice] Using email gather for ${isAskingForEmailMsg ? 'message' : 'appointment'} flow`);
       } else {
         gatherOptions = gatherCPAOpts(session);
       }
 
-      // Start Deepgram media stream for better email transcription
+      // Start Deepgram media stream for better email transcription (both flows)
       if (isAskingForEmail && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
         const baseUrl = process.env.BASE_URL || `https://${req.get('host')}`;
         const wsUrl = baseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
