@@ -429,6 +429,18 @@ function getCPAFastResponse(speech, session) {
           lastName = null;
         }
 
+        // FIX: Ignore single-letter "last names" - likely start of spelling (e.g., "Saqib S" from "Saqib S A Q I B")
+        if (lastName && lastName.length === 1) {
+          console.log(`[CPA Fast] Ignoring single-letter last name "${lastName}" - likely spelling artifact`);
+          lastName = null;
+        }
+
+        // FIX: Ignore last name if it equals first name (user repeated name, e.g., "Saqib Saqib")
+        if (lastName && lastName.toLowerCase() === firstName.toLowerCase()) {
+          console.log(`[CPA Fast] Ignoring duplicate name "${lastName}" - user repeated first name`);
+          lastName = null;
+        }
+
         return { firstName, lastName };
       }
     }
