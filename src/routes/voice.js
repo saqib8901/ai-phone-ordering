@@ -776,11 +776,15 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
           fastResponse.collected_data.email === null &&
           flow.collectedData.first_name;
 
-      if (isExplicitCorrection) {
+      // SKIP appointment flow merge when in message flow
+      // Message flow data should ONLY go to session.cpaMessageFlow (handled below)
+      const isMessageFlowActive = fastResponse.intent === 'message' || session.cpaIntent === 'message';
+
+      if (isExplicitCorrection && !isMessageFlowActive) {
         console.log('[CPA Fast] Explicit correction detected - resetting data');
         flow.collectedData = {};
         flow.step = 'collect_info';
-      } else if (fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
+      } else if (!isMessageFlowActive && fastResponse.collected_data && Object.keys(fastResponse.collected_data).length > 0) {
         // Merge collected data - handle explicit nulls to clear fields
         Object.keys(fastResponse.collected_data).forEach(key => {
           const val = fastResponse.collected_data[key];

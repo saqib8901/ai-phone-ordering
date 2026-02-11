@@ -547,9 +547,10 @@ function getCPAFastResponse(speech, session) {
 
   // Debug: Check if we should be asking intake questions
   // NEW FLOW: Ask Q1/Q2/Q3 AFTER collecting email (first name → last name → email → Q1 → Q2 → Q3 → confirm)
-  const shouldAskQ1 = step === 'collect_info' && collectedData.email && !collectedData.email_pending_confirmation && collectedData.is_new_client === undefined;
-  const shouldAskQ2 = step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type;
-  const shouldAskQ3 = step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source;
+  // SKIP if in message flow - these are appointment-only intake questions
+  const shouldAskQ1 = !isMessageFlowActive && step === 'collect_info' && collectedData.email && !collectedData.email_pending_confirmation && collectedData.is_new_client === undefined;
+  const shouldAskQ2 = !isMessageFlowActive && step === 'collect_info' && collectedData.is_new_client !== undefined && !collectedData.tax_type;
+  const shouldAskQ3 = !isMessageFlowActive && step === 'collect_info' && collectedData.tax_type && !collectedData.referral_source;
   console.log(`[CPA Fast] Intake Q check - Q1: ${shouldAskQ1}, Q2: ${shouldAskQ2}, Q3: ${shouldAskQ3}`);
   // Detailed Q1 breakdown when it should be true but might not be
   if (collectedData.email && !collectedData.email_pending_confirmation && !shouldAskQ1) {
@@ -685,12 +686,19 @@ function getCPAFastResponse(speech, session) {
   }
 
   // ============================================================
+  // GUARD: Skip appointment flow handlers if we're in MESSAGE flow
+  // Message flow has its own handlers at Priority 6
+  // ============================================================
+  const isMessageFlowActive = session?.cpaIntent === 'message';
+
+  // ============================================================
   // PRIORITY 1: DATA COLLECTION (when in collect_info step)
   // NEW FLOW: first name → last name → email → Q1 → Q2 → Q3 → confirm
+  // SKIP if in message flow - let message handlers at Priority 6 handle it
   // ============================================================
 
   // We need first name - ask after slot is confirmed (preferred_time is set)
-  if (step === 'collect_info' && collectedData.preferred_time && !collectedData.first_name) {
+  if (!isMessageFlowActive && step === 'collect_info' && collectedData.preferred_time && !collectedData.first_name) {
     const extracted = extractName(lower);
 
     if (extracted) {
@@ -727,8 +735,8 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
-  // We have first name but need last name
-  if (step === 'collect_info' && collectedData.first_name && !collectedData.last_name) {
+  // We have first name but need last name (SKIP if in message flow)
+  if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && !collectedData.last_name) {
     // Match single or multi-word last names (e.g., "Smith", "Van Der Berg", "Scams shams")
     const lastNameMatch = lower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
     const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
@@ -783,8 +791,8 @@ function getCPAFastResponse(speech, session) {
     return phone.split('').join(', ');
   };
 
-  // Handle phone confirmation response (YES/NO)
-  if (step === 'collect_info' && collectedData.phone_pending_confirmation && collectedData.pending_phone) {
+  // Handle phone confirmation response (YES/NO) (SKIP if in message flow)
+  if (!isMessageFlowActive && step === 'collect_info' && collectedData.phone_pending_confirmation && collectedData.pending_phone) {
     // User is confirming or rejecting the phone number we read back
     // Expanded patterns for yes/no
     if (/^(yes|yeah|yep|yup|correct|right|that's right|that's correct|exactly|perfect|sounds right|that's it|uh huh|mm hmm|affirmative)\b/i.test(lower)) {
@@ -853,8 +861,8 @@ function getCPAFastResponse(speech, session) {
     };
   }
 
-  // We have first and last name but need phone
-  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
+  // We have first and last name but need phone (SKIP if in message flow)
+  if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
     // Extract phone number from speech
     // Handle "this one" / "this number" - caller's number (handled in voice.js)
     // Handle digits spoken naturally
@@ -1070,8 +1078,8 @@ function getCPAFastResponse(speech, session) {
     }
   }
 
-  // We have name and phone but need email (NEW FLOW: first name → last name → phone → email → intake questions)
-  if (step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
+  // We have name and phone but need email (NEW FLOW: first name → last name → phone → email → intake questions) (SKIP if in message flow)
+  if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     let normalizedEmail = lower.trim();
 
     // Step 1: Handle common speech patterns and STT mishearings
