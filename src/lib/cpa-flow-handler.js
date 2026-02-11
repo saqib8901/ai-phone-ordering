@@ -961,12 +961,8 @@ async function handleMessageFlow(twiml, session, callSid, aiResponse) {
             console.log(`[CPA Flow] GHL contact created for message: ${contactResult.contactId}`);
             flow.ghlContactId = contactResult.contactId;
 
-            // Store for call-end sync to add transcript
-            if (session.appointmentFlow) {
-              session.appointmentFlow.ghlContactId = contactResult.contactId;
-              session.appointmentFlow.patientName = fullName;
-              session.appointmentFlow.patientPhone = data.phone;
-            }
+            // NOTE: Do NOT set session.appointmentFlow here - this is a MESSAGE flow, not appointment
+            // Setting appointmentFlow would cause CRM sync to try booking an appointment
 
             // Build note content with message and intake answers
             let noteContent = '📞 Message Left (No Appointment)\n\n';
