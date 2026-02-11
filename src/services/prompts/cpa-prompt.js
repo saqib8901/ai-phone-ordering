@@ -2260,22 +2260,13 @@ function getCPAFastResponse(speech, session) {
     const deepgramTranscript = session?.deepgramEmailTranscript;
     const transcriptToUse = deepgramTranscript || lower;
 
-    // Try to extract email
-    const emailMatch = transcriptToUse.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
-    if (emailMatch) {
-      return {
-        reply: `Got it, ${emailMatch[0]}. Is this your first time contacting Ahad and Co?`,
-        mode: "message",
-        intent: "message",
-        collected_data: { email: emailMatch[0] },
-        use_deepgram_for_email: true  // Signal to voice.js to use Deepgram
-      };
-    }
-
-    // Handle spelled out email using normalizeEmail from cpa-flow-handler
-    if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period)\b/i.test(transcriptToUse)) {
+    // ALWAYS use normalizeEmail - it handles both spelled-out ("a q i b at gmail dot com")
+    // AND regular emails ("saqib@gmail.com"). The direct regex was incorrectly
+    // matching partial emails like "8@gmail.com" from "a q i b s h a m s 8@gmail.com"
+    if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period|gmail|yahoo|outlook|hotmail|icloud)\b/i.test(transcriptToUse)) {
       const normalizedEmail = normalizeEmail(transcriptToUse);
       if (normalizedEmail && normalizedEmail.includes('@')) {
+        console.log(`[CPA Fast] Message flow - normalized email: "${transcriptToUse}" -> "${normalizedEmail}"`);
         return {
           reply: `Got it, ${normalizedEmail}. Is this your first time contacting Ahad and Co?`,
           mode: "message",
