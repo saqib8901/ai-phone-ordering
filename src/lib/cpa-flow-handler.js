@@ -28,6 +28,19 @@ function normalizeEmail(rawEmail) {
 
   let normalized = rawEmail.toLowerCase().trim();
 
+  // STEP -1: Try to extract a valid email FIRST (before any normalization)
+  // This handles cases like "e saqidshams8@gmail.com. e" where TTS echo adds stray letters
+  // The valid email pattern with @ and domain should be extracted before spaces are removed
+  const preExtractEmail = normalized.match(/([a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
+  if (preExtractEmail) {
+    const extracted = preExtractEmail[1].toLowerCase();
+    // Validate it looks reasonable (has @ and domain)
+    if (extracted.includes('@') && extracted.includes('.')) {
+      console.log(`[CPA Flow] Pre-extracted valid email: "${rawEmail}" -> "${extracted}"`);
+      return extracted;
+    }
+  }
+
   // Step 0: Clean up STT-inserted punctuation from spelled letters
   // STT often adds periods/commas when user spells: "s, a Q. I b. S." -> "saqibs"
   //
