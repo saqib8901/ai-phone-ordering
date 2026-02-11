@@ -176,7 +176,7 @@ BUSINESS INFO:
 ${availabilityInfo}${collectedInfo}${neededInfo}${messageFlowInfo}
 
 YOUR JOB:
-1. Book appointments - ASK what day/time works for them, then collect: first name → last name → email → intake questions → confirm
+1. Book appointments - ASK what day/time works for them, then collect: first name → last name → phone → email → intake questions → confirm
 2. Answer questions - Hours, services, etc.
 3. Take messages - If caller wants to leave one
 
@@ -210,6 +210,7 @@ RESPONSE FORMAT (JSON only):
   "collected_data": {
     "first_name": "ONLY if caller said their first name, else null",
     "last_name": "ONLY if caller said their last name, else null",
+    "phone": "ONLY if caller said a 10-digit phone number, else null",
     "email": "ONLY if caller said an email address, else null",
     "is_new_client": "true if new, false if returning, else null",
     "tax_type": "reason for their call, else null",
@@ -217,7 +218,7 @@ RESPONSE FORMAT (JSON only):
   }
 }
 
-IMPORTANT: Do NOT confirm appointment until you have ALL of: first name, last name, email, AND answered intake questions (new/returning, reason for call, referral source).
+IMPORTANT: Do NOT confirm appointment until you have ALL of: first name, last name, phone, email, AND answered intake questions (new/returning, reason for call, referral source).
 
 ${recentHistory ? `CONVERSATION:\n${recentHistory}\n` : ''}
 Respond with JSON only.`;

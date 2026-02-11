@@ -122,12 +122,12 @@ function initMediaStreamServer(server) {
                   const trimmedTranscript = transcript.trim().toLowerCase();
                   const isSingleLetter = trimmedTranscript.length === 1;
 
-                  // Filter ALL single letters when transcript is empty (TTS echo from AI speech)
-                  // This prevents phantom letters like "e", "i", "a" from appearing at start of email spelling
-                  const isEchoSingleLetter = isSingleLetter && finalTranscript === '';
+                  // Filter single letters when transcript is empty BUT only for first 4 seconds (TTS echo from AI speech)
+                  // After 4 seconds, user is likely spelling their email - allow single letters through
+                  const isEchoSingleLetter = isSingleLetter && finalTranscript === '' && timeSinceStart < 4000;
 
                   if (isEchoSingleLetter) {
-                    console.log(`[MediaStream] Ignoring TTS echo single letter: "${transcript}" (${timeSinceStart}ms after start)`);
+                    console.log(`[MediaStream] Ignoring TTS echo single letter: "${transcript}" (${timeSinceStart}ms after start, within 4s window)`);
                     return; // Skip this transcript
                   }
 
