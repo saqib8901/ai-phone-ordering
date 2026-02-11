@@ -53,8 +53,7 @@ function findCustomerByPhone(phone, tenantId = null) {
 function findCustomerByPhoneAndTenant(phone, tenantId) {
   if (!phone || !tenantId) return null;
 
-  const db = require('./database');
-  const dbInstance = db.getDatabase();
+  const { db: dbInstance } = require('./database');
 
   try {
     // Query customers table with tenant_id filter
