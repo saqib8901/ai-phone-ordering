@@ -410,14 +410,24 @@ function getCPAFastResponse(speech, session) {
 
   // Helper to extract name from speech (used in multiple places)
   const extractName = (text) => {
+    // First, clean up the text - remove spelling artifacts (single letters with spaces/periods)
+    // "Abdul was he? A b d u l w. A h. E. E d." → "Abdul was he"
+    let cleanedText = text.replace(/[\s,]+[a-z][\s,.\?!]+/gi, ' ').trim();
+    cleanedText = cleanedText.replace(/[\s,]+[a-z]$/gi, '').trim();  // Also at end
+    cleanedText = cleanedText.replace(/[.?!,]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+    console.log(`[CPA Fast] extractName: original="${text.substring(0, 50)}", cleaned="${cleanedText.substring(0, 50)}"`);
+
     const namePatterns = [
       /(?:my name is|i'm|this is|it's|i am|name's|name is)\s+([a-z]+)(?:\s+([a-z]+))?/i,
       /^([a-z]{2,})\s+([a-z]{2,})$/i,  // Exact: "John Smith"
-      /^([a-z]{2,})$/i  // Exact: Just "John"
+      /^([a-z]{2,})$/i,  // Exact: Just "John"
+      // NEW: Match first two words even with junk after (e.g., "Abdul was he" → "Abdul")
+      /^([a-z]{2,})(?:\s+([a-z]{2,}))?/i
     ];
 
     for (const pattern of namePatterns) {
-      const match = text.toLowerCase().match(pattern);
+      const match = cleanedText.toLowerCase().match(pattern);
       if (match && match[1] && match[1].length >= 2) {
         const firstWord = match[1].toLowerCase();
         if (notNames.includes(firstWord)) continue;
@@ -425,8 +435,10 @@ function getCPAFastResponse(speech, session) {
         const firstName = match[1].charAt(0).toUpperCase() + match[1].slice(1);
         let lastName = match[2] ? match[2].charAt(0).toUpperCase() + match[2].slice(1) : null;
 
-        // Check if last name is a common word
-        if (lastName && notNames.includes(match[2].toLowerCase())) {
+        // Check if last name is a common word (including "was", "he", etc from STT mishearing)
+        const commonWords = [...notNames, 'was', 'he', 'she', 'the', 'a', 'an', 'at', 'is', 'are', 'be', 'to', 'of'];
+        if (lastName && commonWords.includes(match[2].toLowerCase())) {
+          console.log(`[CPA Fast] Ignoring common word as last name: "${lastName}"`);
           lastName = null;
         }
 
