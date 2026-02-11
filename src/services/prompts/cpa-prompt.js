@@ -227,6 +227,9 @@ function getCPAFastResponse(speech, session) {
   const collectedData = flow.collectedData || {};
   const step = flow.step || 'initial';
 
+  // Check if we're in message flow - used to skip appointment-only handlers
+  const isMessageFlowActive = session?.cpaIntent === 'message';
+
   // Debug logging - trace intake question flow
   console.log(`[CPA Fast] Step: ${step}, preferred_time: ${collectedData.preferred_time ? 'SET' : 'NOT SET'}, is_new_client: ${collectedData.is_new_client}, tax_type: ${collectedData.tax_type}, referral: ${collectedData.referral_source}, first_name: ${collectedData.first_name}`);
   console.log(`[CPA Fast] Speech: "${speech.substring(0, 50)}..."`);
@@ -684,12 +687,6 @@ function getCPAFastResponse(speech, session) {
     // Let OpenAI handle other responses
     return null;
   }
-
-  // ============================================================
-  // GUARD: Skip appointment flow handlers if we're in MESSAGE flow
-  // Message flow has its own handlers at Priority 6
-  // ============================================================
-  const isMessageFlowActive = session?.cpaIntent === 'message';
 
   // ============================================================
   // PRIORITY 1: DATA COLLECTION (when in collect_info step)
