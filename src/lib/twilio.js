@@ -207,9 +207,9 @@ function gatherEmailOpts(session) {
 }
 
 /**
- * Get Twilio gather options for message recording (longer silence timeout)
+ * Get Twilio gather options for message recording (5-second silence timeout)
  * @param {Object} session - Session object
- * @returns {Object} Gather options with 20-second silence timeout
+ * @returns {Object} Gather options with 5-second silence timeout
  */
 function gatherMessageOpts(session) {
   const langKey = session?.langKey || DEFAULT_LANG_KEY;
@@ -219,15 +219,15 @@ function gatherMessageOpts(session) {
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
-    timeout: 60,                  // Very long timeout - wait for user to start speaking
+    timeout: 60,                  // Long timeout - wait for user to start speaking
     language: lang.code,
-    speechTimeout: 20,            // 20-second silence before ending (user is done talking)
+    speechTimeout: 5,             // 5-second silence before ending (natural pause = done)
     bargeIn: false,               // Don't interrupt while user is speaking their message
     speechModel: 'phone_call',
     enhanced: true,
     profanityFilter: false,
-    // No hints needed - just capture natural speech
-    hints: ''
+    // Hints for end-of-message phrases
+    hints: 'thats it, that is it, thats all, that is all, im done, i am done, end message, done, finished'
   };
 }
 

@@ -2357,15 +2357,36 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW: Awaiting message - capture whatever they say
   if (isInMessageFlow && messageData.awaiting_message && !messageData.message_content) {
+    // Check for end-of-message phrases: "that's it", "that's all", "I'm done", etc.
+    const endMessagePattern = /\b(that'?s\s*(it|all)|i'?m\s*done|done|finished|end\s*message|that\s*is\s*(it|all))\s*[.!]?$/i;
+    const isEndMessage = endMessagePattern.test(lower);
+
+    // If they just say "that's it" without any message content, prompt them
+    if (isEndMessage && lower.replace(endMessagePattern, '').trim().length < 5) {
+      return {
+        reply: `I didn't catch your message. Could you please tell me what you'd like us to know?`,
+        mode: "message",
+        intent: "message",
+        collected_data: {},
+        silent: false
+      };
+    }
+
     // Don't capture very short responses that might be confirmations
     if (lower.length > 5 && !/^(yes|no|ok|okay|sure|yeah|yep|got it)$/i.test(lower)) {
-      console.log(`[CPA Fast] Captured message content: "${speech.substring(0, 100)}..."`);
+      // Remove the end-message phrase from the content if present
+      let messageContent = speech;
+      if (isEndMessage) {
+        messageContent = speech.replace(/\s*(that'?s\s*(it|all)|i'?m\s*done|done|finished|end\s*message|that\s*is\s*(it|all))\s*[.!]?$/i, '').trim();
+      }
+
+      console.log(`[CPA Fast] Captured message content: "${messageContent.substring(0, 100)}..."${isEndMessage ? ' (user said done)' : ''}`);
       return {
         reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
         mode: "message",
         intent: "message",
         collected_data: {
-          message_content: speech,
+          message_content: messageContent,
           message_captured: true
         }
       };
