@@ -2112,16 +2112,6 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // Speak to someone
-    if (/\b(speak to|talk to|real person|someone|human|accountant|cpa)\b/i.test(lower)) {
-      return {
-        reply: "Our CPAs are with clients right now. I can schedule a callback or take a message. Which would you prefer?",
-        mode: "general",
-        intent: "escalation",
-        collected_data: {}
-      };
-    }
-
     // No / decline to offered slot
     if (/^(no|nope|not right now|not today|maybe later|i'm good|no thanks)\b/i.test(lower)) {
       // Check if they're declining an offered slot
