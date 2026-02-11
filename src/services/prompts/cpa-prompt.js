@@ -18,6 +18,11 @@ function getCPAPrompt(session, conversationContext = {}) {
   const flow = session?.cpaAppointmentFlow || {};
   const collectedData = flow.collectedData || {};
 
+  // Check if we're in message flow
+  const isMessageFlow = session?.cpaIntent === 'message';
+  const messageFlow = session?.cpaMessageFlow || {};
+  const messageData = messageFlow.collectedData || {};
+
   // Get business hours from settings or use default
   let businessHours = 'Monday through Friday, 10 AM to 6 PM';
   if (session?.tenantId) {
@@ -126,6 +131,34 @@ function getCPAPrompt(session, conversationContext = {}) {
 
   const neededInfo = needed.length > 0 ? `\nNEED TO ASK FOR: ${needed.join(', ')}` : '';
 
+  // MESSAGE FLOW context (when caller wants to leave a message)
+  let messageFlowInfo = '';
+  if (isMessageFlow) {
+    const msgCollected = [];
+    if (messageData.first_name) msgCollected.push(`First name: ${messageData.first_name}`);
+    if (messageData.last_name) msgCollected.push(`Last name: ${messageData.last_name}`);
+    if (messageData.phone) msgCollected.push(`Phone: ${messageData.phone}`);
+    if (messageData.email) msgCollected.push(`Email: ${messageData.email}`);
+    if (messageData.msg_is_new_client !== undefined) msgCollected.push(`New client: ${messageData.msg_is_new_client ? 'Yes' : 'No'}`);
+    if (messageData.msg_reason) msgCollected.push(`Reason: ${messageData.msg_reason}`);
+    if (messageData.msg_referral) msgCollected.push(`Referral: ${messageData.msg_referral}`);
+
+    const msgNeeded = [];
+    if (!messageData.first_name) msgNeeded.push('first name');
+    else if (!messageData.last_name) msgNeeded.push('last name');
+    else if (!messageData.phone) msgNeeded.push('phone number');
+    else if (!messageData.email) msgNeeded.push('email');
+    else if (messageData.msg_is_new_client === undefined) msgNeeded.push('is this first time contacting us (yes/no)');
+    else if (!messageData.msg_reason) msgNeeded.push('reason for call');
+    else if (!messageData.msg_referral) msgNeeded.push('how they heard about us');
+    else if (!messageData.awaiting_message) msgNeeded.push('their message');
+
+    messageFlowInfo = `\n\n*** MESSAGE MODE ***
+You are taking a message for the caller. DO NOT ask about appointments.
+COLLECTED: ${msgCollected.length > 0 ? msgCollected.join(', ') : 'Nothing yet'}
+NEXT TO ASK: ${msgNeeded.length > 0 ? msgNeeded[0] : 'Ready to record message'}`;
+  }
+
   // Recent conversation for context
   const messages = session?.messages || [];
   const recentHistory = messages.slice(-6).map(msg =>
@@ -140,7 +173,7 @@ BUSINESS INFO:
 - Hours: ${businessHours}
 - Services: Tax preparation, tax planning, IRS help, bookkeeping
 - Consultations: 15-minute phone appointments
-${availabilityInfo}${collectedInfo}${neededInfo}
+${availabilityInfo}${collectedInfo}${neededInfo}${messageFlowInfo}
 
 YOUR JOB:
 1. Book appointments - ASK what day/time works for them, then collect: first name → last name → email → intake questions → confirm
@@ -2283,8 +2316,9 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW Q1: Is this your first time contacting us?
   if (isInMessageFlow && messageData.email && messageData.msg_is_new_client === undefined) {
-    // Yes responses
-    if (/^(yes|yeah|yep|first time|new|never)\b/i.test(lower)) {
+    // Yes responses - include common affirmations like "ok", "k", "sure", "alright"
+    // These are often said in response to a yes/no question meaning "yes"
+    if (/^(yes|yeah|yep|yup|ok|okay|k|sure|alright|right|correct|uh huh|mm hmm|mhm|first time|new|never|it is|i am)\b/i.test(lower)) {
       return {
         reply: "Welcome! What is the reason for your call today?",
         mode: "message",
@@ -2293,12 +2327,21 @@ function getCPAFastResponse(speech, session) {
       };
     }
     // No responses (returning contact)
-    if (/^(no|nope|returning|been here|contacted before|called before)\b/i.test(lower)) {
+    if (/^(no|nope|nah|not really|returning|been here|contacted before|called before|existing|already|have before)\b/i.test(lower)) {
       return {
         reply: "Great to hear from you again! What is the reason for your call today?",
         mode: "message",
         intent: "message",
         collected_data: { msg_is_new_client: false }
+      };
+    }
+    // Handle unclear responses - ask again with clearer options
+    if (lower.length < 15) {
+      return {
+        reply: "Sorry, I didn't catch that. Is this your first time contacting Ahad and Co?",
+        mode: "message",
+        intent: "message",
+        collected_data: {}
       };
     }
     return null;
