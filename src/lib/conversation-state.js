@@ -12,7 +12,7 @@ const STATES = {
   },
   GREETING: {
     name: 'GREETING',
-    allowedNext: ['LANGUAGE_SELECTION', 'ORDER_TAKING', 'FREE_CONVERSATION'],
+    allowedNext: ['GREETING', 'LANGUAGE_SELECTION', 'ORDER_TAKING', 'FREE_CONVERSATION'],
     requiredSlots: [],
     systemBehavior: 'greet_and_determine_language'
   },

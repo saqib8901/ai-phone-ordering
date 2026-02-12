@@ -265,7 +265,7 @@ function getCPAFastResponse(speech, session) {
   const isMessageFlowActive = session?.cpaIntent === 'message';
 
   // Debug logging - trace intake question flow
-  console.log(`[CPA Fast] Step: ${step}, preferred_time: ${collectedData.preferred_time ? 'SET' : 'NOT SET'}, is_new_client: ${collectedData.is_new_client}, tax_type: ${collectedData.tax_type}, referral: ${collectedData.referral_source}, first_name: ${collectedData.first_name}`);
+  console.log(`[CPA Fast] Step: ${step}, preferred_time: ${collectedData.preferred_time ? 'SET' : 'NOT SET'}, is_new_client: ${collectedData.is_new_client}, tax_type: ${collectedData.tax_type}, referral: ${collectedData.referral_source}, name: ${collectedData.first_name || ''} ${collectedData.last_name || ''}, phone: ${collectedData.phone || 'NOT SET'}`);
   console.log(`[CPA Fast] Speech: "${speech.substring(0, 50)}..."`);
 
   // ============================================================
@@ -968,6 +968,18 @@ function getCPAFastResponse(speech, session) {
         reply: `I only got ${phoneDigits.length} digits. Could you say your 10-digit phone number again, nice and slow?`,
         mode: "general",
         intent: "appointment",
+        collected_data: {}
+      };
+    }
+
+    // Handle "someone else will call" / "we're done" patterns
+    // e.g., "I'll have my client call you", "we're all good", "that's all I needed"
+    if (/\b(have (them|my|the|someone|somebody|client|friend|spouse|wife|husband) call|they will call|all good|all set|that's (all|it)|we're good|i'm good|nevermind|never mind|no (thanks|thank you)|forget it|changed my mind)\b/i.test(lower)) {
+      console.log(`[CPA Fast] Caller indicated someone else will call or they're done`);
+      return {
+        reply: "No problem! We look forward to hearing from them. Have a great day!",
+        mode: "general",
+        intent: "goodbye",
         collected_data: {}
       };
     }
