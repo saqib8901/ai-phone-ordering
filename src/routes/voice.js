@@ -426,6 +426,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
     // Fix common STT misrecognitions
     speech = speech
+      // Remove leading TTS echo letters (e.g., "e Yes." -> "Yes.")
+      // These are tail echoes from AI speech like "address" -> "e"
+      .replace(/^[aeiou]\s+(?=[a-z]{2,})/i, '')
+
       // Referral sources - common mishearings
       .replace(/\b(tick\s*tock|tic\s*toc|tik\s*tok|tick\s*talk)\b/gi, 'tiktok')
       .replace(/\b(insta\s*gram|instagram)\b/gi, 'instagram')

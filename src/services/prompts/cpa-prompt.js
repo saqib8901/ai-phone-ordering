@@ -341,6 +341,23 @@ function getCPAFastResponse(speech, session) {
     };
   }
 
+  // ============================================================
+  // GLOBAL DECLINE/GOODBYE HANDLER - Works at ANY step
+  // Catches "No, I don't want it", "nevermind", "changed my mind", etc.
+  // ============================================================
+  const isDeclineOrGoodbye = /\b(don'?t want|no thank|no,? thank|nevermind|never mind|changed my mind|forget it|not interested|that'?s (okay|ok|fine|all)|i'?m (good|done|all set)|all set|all good|goodbye|good bye|bye|hang up|end (the )?call)\b/i.test(lower) ||
+      /\b(thank you|thanks)\s*(,|\.|\s)*\s*(goodbye|bye|that'?s (all|it))?\s*$/i.test(lower);  // "Thank you." at end of statement
+
+  if (isDeclineOrGoodbye) {
+    console.log(`[CPA Fast] Global decline/goodbye detected: "${speech.substring(0, 50)}"`);
+    return {
+      reply: "No problem at all! Thank you for calling Ahad and Co. Have a great day!",
+      mode: "general",
+      intent: "goodbye",
+      collected_data: {}
+    };
+  }
+
   // Words that are NOT names (used throughout)
   const notNames = ['yes', 'no', 'hi', 'hello', 'hey', 'sure', 'okay', 'yeah', 'the', 'and', 'for', 'can', 'you', 'my', 'is', 'it', 'this', 'that', 'what', 'how', 'when', 'where', 'who', 'why', 'appointment', 'schedule', 'book', 'tax', 'taxes', 'help', 'need', 'want', 'would', 'like', 'please', 'thanks', 'thank', 'ok', 'great', 'perfect', 'good', 'fine', 'morning', 'afternoon', 'evening', 'today', 'tomorrow', 'calling', 'call'];
 
