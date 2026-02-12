@@ -425,9 +425,39 @@ function getCPAFastResponse(speech, session) {
     return fallback;
   };
 
+  // Helper to detect and remove name spelling suffix
+  // "my name is saqib, s a q i b" → "my name is saqib"
+  // "john j o h n" → "john"
+  const stripNameSpelling = (text) => {
+    // Pattern: word followed by single letters that spell the same word
+    // Matches: "saqib, s a q i b", "saqib s a q i b", "john, j o h n"
+    const spellingMatch = text.match(/^(.+?\b([a-z]+))[,\s]+([a-z](?:[\s,]+[a-z])+)\s*$/i);
+
+    if (spellingMatch) {
+      const fullPrefix = spellingMatch[1];      // "my name is saqib"
+      const lastWord = spellingMatch[2];        // "saqib"
+      const lettersPart = spellingMatch[3];     // "s a q i b"
+
+      // Extract just the letters (remove spaces/commas)
+      const letters = lettersPart.replace(/[\s,]+/g, '').toLowerCase();
+
+      // Check if letters spell the last word (the name)
+      if (lastWord.toLowerCase() === letters) {
+        console.log(`[CPA Fast] Detected name spelling: "${lastWord}" spelled as "${lettersPart}" - removing spelling`);
+        return fullPrefix;  // Return without the spelling
+      }
+    }
+
+    return text;  // No spelling detected, return as-is
+  };
+
   // Helper to extract name from speech (used in multiple places)
   const extractName = (text) => {
-    // First, clean up the text - remove spelling artifacts (single letters with spaces/periods)
+    // FIRST: Strip name spelling suffix if present
+    // "my name is saqib, s a q i b" → "my name is saqib"
+    text = stripNameSpelling(text);
+
+    // Clean up the text - remove spelling artifacts (single letters with spaces/periods)
     // "Abdul was he? A b d u l w. A h. E. E d." → "Abdul was he"
     let cleanedText = text.replace(/[\s,]+[a-z][\s,.\?!]+/gi, ' ').trim();
     cleanedText = cleanedText.replace(/[\s,]+[a-z]$/gi, '').trim();  // Also at end
@@ -483,8 +513,11 @@ function getCPAFastResponse(speech, session) {
   // ============================================================
 
   if (!collectedData.first_name) {
+    // Strip name spelling before matching: "my name is saqib, s a q i b" → "my name is saqib"
+    const cleanedLower = stripNameSpelling(lower);
+
     // Only match explicit name introductions like "my name is X" or "this is X calling"
-    const explicitNameMatch = lower.match(/(?:my name is|this is|i'm|i am)\s+([a-z]+)(?:\s+([a-z]+))?/i);
+    const explicitNameMatch = cleanedLower.match(/(?:my name is|this is|i'm|i am)\s+([a-z]+)(?:\s+([a-z]+))?/i);
     if (explicitNameMatch && explicitNameMatch[1]) {
       const firstWord = explicitNameMatch[1].toLowerCase();
       if (!notNames.includes(firstWord)) {
