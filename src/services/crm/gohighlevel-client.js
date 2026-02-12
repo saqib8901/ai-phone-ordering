@@ -184,16 +184,21 @@ class GoHighLevelClient extends BaseCRMClient {
               // Build full ISO datetime for startTime (e.g., "2026-02-05T15:00:00")
               const daySlots = dayData.slots.map(slotTime => {
                 // Clean up slot time - extract just HH:MM from any format
-                // Handles: "15:00", "15:00:00", "15:00:00-05:00", "2026-02-10T15:00:00", etc.
+                // Handles: "15:00", "15:00:00", "15:00:00-05:00", "2026-02-10T15:00:00-05:00", etc.
                 let cleanTime = null;
+                let tzOffset = null;
 
                 // Check if it's a full datetime string (contains 'T')
                 if (slotTime.includes('T')) {
-                  // Extract time after the T: "2026-02-10T15:00:00" -> "15:00"
+                  // Extract time after the T: "2026-02-10T15:00:00-05:00" -> "15:00"
                   const afterT = slotTime.split('T')[1];
                   if (afterT) {
                     const timeMatch = afterT.match(/^(\d{2}:\d{2})/);
                     cleanTime = timeMatch ? timeMatch[1] : null;
+                    // IMPORTANT: Extract timezone from GHL response (e.g., "-05:00")
+                    // This is more accurate than calculating DST ourselves
+                    const tzMatch = slotTime.match(/([+-]\d{2}:\d{2})$/);
+                    tzOffset = tzMatch ? tzMatch[1] : null;
                   }
                 }
 
@@ -201,6 +206,9 @@ class GoHighLevelClient extends BaseCRMClient {
                 if (!cleanTime) {
                   const timeMatch = slotTime.match(/^(\d{2}:\d{2})/);
                   cleanTime = timeMatch ? timeMatch[1] : null;
+                  // Also check for timezone at end of time string (e.g., "15:00:00-05:00")
+                  const tzMatch = slotTime.match(/([+-]\d{2}:\d{2})$/);
+                  tzOffset = tzMatch ? tzMatch[1] : null;
                 }
 
                 // Skip invalid slots
@@ -209,18 +217,20 @@ class GoHighLevelClient extends BaseCRMClient {
                   return null;
                 }
 
-                // Determine timezone offset for Eastern time
-                // GHL slots are in Eastern timezone
-                const slotDate = new Date(`${dateKey}T12:00:00`);
-                const month = slotDate.getMonth();
-                // DST in US: roughly March (2) to November (10)
-                const isDST = month >= 2 && month <= 10;
-                const tzOffset = isDST ? '-04:00' : '-05:00';
+                // If no timezone found in response, fall back to calculation
+                // (But GHL always provides timezone, so this is just a safety net)
+                if (!tzOffset) {
+                  const slotDate = new Date(`${dateKey}T12:00:00`);
+                  // Use actual DST check - DST starts 2nd Sunday of March, ends 1st Sunday of November
+                  // For simplicity, default to EST (-05:00) which is safer (matches GHL in winter)
+                  tzOffset = '-05:00';
+                  console.log(`[GHL] No timezone in slot "${slotTime}", defaulting to ${tzOffset}`);
+                }
 
                 return {
                   date: dateKey,
                   time: cleanTime,  // Store clean HH:MM format
-                  startTime: `${dateKey}T${cleanTime}:00${tzOffset}`  // Full ISO datetime WITH timezone
+                  startTime: `${dateKey}T${cleanTime}:00${tzOffset}`  // Full ISO datetime WITH timezone from GHL
                 };
               }).filter(slot => slot !== null);  // Remove invalid slots
               slots.push(...daySlots);

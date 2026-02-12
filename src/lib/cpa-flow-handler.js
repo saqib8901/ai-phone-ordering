@@ -241,11 +241,11 @@ async function checkCalendarAvailability(session) {
           // Fallback: Build from date+time, but add Eastern timezone offset
           const timeMatch = slot.time.match(/^(\d{2}:\d{2})/);
           const cleanTime = timeMatch ? timeMatch[1] : slot.time.substring(0, 5);
-          // Determine timezone offset for Eastern time
-          const slotDate = new Date(`${slot.date}T12:00:00`);
-          const month = slotDate.getMonth();
-          const isDST = month >= 2 && month <= 10; // March-November
-          const tzOffset = isDST ? '-04:00' : '-05:00';
+          // Check if time already has timezone (e.g., "11:00:00-05:00")
+          const tzMatch = slot.time.match(/([+-]\d{2}:\d{2})$/);
+          // Default to EST (-05:00) - safer than incorrect DST calculation
+          // GHL slots should always come with timezone from gohighlevel-client.js
+          const tzOffset = tzMatch ? tzMatch[1] : '-05:00';
           slotTime = new Date(`${slot.date}T${cleanTime}:00${tzOffset}`);
         } else {
           slotTime = new Date(slot.startTime || slot.time || new Date());
