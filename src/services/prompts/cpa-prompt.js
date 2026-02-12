@@ -1121,46 +1121,88 @@ function getCPAFastResponse(speech, session) {
 
   // Handle username-only correction (user said the domain was correct, only username is wrong)
   if (collectedData.email_username_only) {
-    // Check for confirmation patterns first - user might be confirming something else
-    // "yes", "yeah", "no" etc. should NOT be treated as usernames
-    if (/^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|correct|wrong|right)\b/i.test(lower)) {
-      console.log(`[CPA Fast] Ignoring confirmation word "${lower}" in email_username_only mode`);
-      return {
-        reply: "I'm waiting for you to spell the part before the 'at' sign. Please spell it slowly, letter by letter.",
-        mode: "general",
-        intent: "appointment",
-        collected_data: { email_username_only: true }
-      };
-    }
+    // FIRST: Check if user provided a full email (with @ or domain keywords)
+    // If so, parse it directly and ask for confirmation
+    const hasFullEmail = /[@]/.test(lower) || /\b(at\s+\w+\s+dot|gmail|yahoo|outlook|hotmail|icloud|aol)\b/i.test(lower);
+    if (hasFullEmail) {
+      console.log(`[CPA Fast] Full email provided in username_only mode, parsing directly`);
+      // Try to extract the full email
+      const emailMatch = lower.match(/\b([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+      if (emailMatch) {
+        const extractedEmail = emailMatch[1].toLowerCase();
+        console.log(`[CPA Fast] Extracted email: "${extractedEmail}"`);
+        const confirmation = formatEmailForConfirmation(extractedEmail);
+        return {
+          reply: `I have ${confirmation.spelling}. Is that correct?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: extractedEmail, email_pending_confirmation: true, email_username_only: false, email_domain_only: false }
+        };
+      }
+      // Couldn't extract clean email - let it fall through to try other parsing
+    } else if (collectedData.email_pending_confirmation && /^(yes|yeah|yep|yup|correct|that's right|right)\b/i.test(lower)) {
+      // User is confirming a previously built email - let it through to confirmation handler
+      console.log(`[CPA Fast] Confirmation detected in username_only mode, passing to confirmation handler`);
+      // Don't return - let it fall through to email_pending_confirmation check
+    } else {
+      // Check for confirmation patterns first - user might be confirming something else
+      // "yes", "yeah", "no" etc. should NOT be treated as usernames
+      if (/^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|correct|wrong|right)\b/i.test(lower)) {
+        console.log(`[CPA Fast] Ignoring confirmation word "${lower}" in email_username_only mode`);
+        return {
+          reply: "I'm waiting for you to spell the part before the 'at' sign. Please spell it slowly, letter by letter.",
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email_username_only: true }
+        };
+      }
 
-    // User is providing just the username part
-    let username = lower.trim()
-      .replace(/\s+/g, '')
-      .replace(/\bat\b.*$/gi, ''); // Remove anything after "at" if they said it
+      // User is providing just the username part
+      let username = lower.trim()
+        .replace(/\s+/g, '')
+        .replace(/\bat\b.*$/gi, ''); // Remove anything after "at" if they said it
 
-    if (username.length >= 2 && /^[a-z0-9._-]+$/i.test(username)) {
-      // Combine with saved domain or default to gmail
-      const previousDomain = collectedData.email_domain || (collectedData.email ? collectedData.email.split('@')[1] : 'gmail.com');
-      const fullEmail = `${username}@${previousDomain}`;
-      const confirmation = formatEmailForConfirmation(fullEmail);
+      if (username.length >= 2 && /^[a-z0-9._-]+$/i.test(username)) {
+        // Combine with saved domain or default to gmail
+        const previousDomain = collectedData.email_domain || (collectedData.email ? collectedData.email.split('@')[1] : 'gmail.com');
+        const fullEmail = `${username}@${previousDomain}`;
+        const confirmation = formatEmailForConfirmation(fullEmail);
 
-      // Get domain part for spoken confirmation
-      const domainPart = fullEmail.split('@')[1];
-      const domainSpoken = domainPart.replace('.', ' dot ');
+        // Get domain part for spoken confirmation
+        const domainPart = fullEmail.split('@')[1];
+        const domainSpoken = domainPart.replace('.', ' dot ');
 
-      return {
-        reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
-        mode: "general",
-        intent: "appointment",
-        collected_data: { email: fullEmail, email_pending_confirmation: true, email_username_only: false }
-      };
+        return {
+          reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: fullEmail, email_pending_confirmation: true, email_username_only: false }
+        };
+      }
     }
   }
 
   // Handle domain-only correction (user said the username was correct, only domain is wrong)
   if (collectedData.email_domain_only && collectedData.email_username) {
-    // Check for confirmation patterns first - user might be confirming something else
-    if (/^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|correct|wrong|right)\b/i.test(lower)) {
+    // FIRST: Check if user provided a full email - parse it directly
+    const emailMatch = lower.match(/\b([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+    if (emailMatch) {
+      const extractedEmail = emailMatch[1].toLowerCase();
+      console.log(`[CPA Fast] Full email provided in domain_only mode: "${extractedEmail}"`);
+      const confirmation = formatEmailForConfirmation(extractedEmail);
+      return {
+        reply: `I have ${confirmation.spelling}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: extractedEmail, email_pending_confirmation: true, email_domain_only: false, email_username: null }
+      };
+    }
+
+    // Check if user is confirming a pending email
+    if (collectedData.email_pending_confirmation && /^(yes|yeah|yep|yup|correct|that's right|right)\b/i.test(lower)) {
+      console.log(`[CPA Fast] Confirmation detected in domain_only mode, passing to confirmation handler`);
+      // Don't return - let it fall through to email_pending_confirmation check below
+    } else if (/^(yes|yeah|yep|yup|sure|ok|okay|no|nope|nah|correct|wrong|right)\b/i.test(lower)) {
       console.log(`[CPA Fast] Ignoring confirmation word "${lower}" in email_domain_only mode`);
       return {
         reply: "I'm waiting for the domain part after the 'at' sign. For example, gmail dot com, or yahoo dot com.",
@@ -1168,38 +1210,56 @@ function getCPAFastResponse(speech, session) {
         intent: "appointment",
         collected_data: { email_domain_only: true, email_username: collectedData.email_username }
       };
-    }
+    } else {
+      // User is providing just the domain part
+      let domain = lower.trim()
+        .replace(/\bat\s*/gi, '')
+        .replace(/\bdot\s*/gi, '.')
+        .replace(/\s+/g, '');
 
-    // User is providing just the domain part
-    let domain = lower.trim()
-      .replace(/\bat\s*/gi, '')
-      .replace(/\bdot\s*/gi, '.')
-      .replace(/\s+/g, '');
+      // Add .com if they just said a domain name
+      if (!domain.includes('.')) {
+        domain = domain + '.com';
+      }
 
-    // Add .com if they just said a domain name
-    if (!domain.includes('.')) {
-      domain = domain + '.com';
-    }
+      if (domain.length >= 4 && domain.includes('.')) {
+        const fullEmail = `${collectedData.email_username}@${domain}`;
+        const confirmation = formatEmailForConfirmation(fullEmail);
 
-    if (domain.length >= 4 && domain.includes('.')) {
-      const fullEmail = `${collectedData.email_username}@${domain}`;
-      const confirmation = formatEmailForConfirmation(fullEmail);
+        // Get domain part for spoken confirmation
+        const domainSpoken = domain.replace('.', ' dot ');
 
-      // Get domain part for spoken confirmation
-      const domainSpoken = domain.replace('.', ' dot ');
-
-      return {
-        reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
-        mode: "general",
-        intent: "appointment",
-        collected_data: { email: fullEmail, email_pending_confirmation: true, email_domain_only: false, email_username: null }
-      };
+        return {
+          reply: `I have ${confirmation.spelling}, at ${domainSpoken}. Is that correct?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: fullEmail, email_pending_confirmation: true, email_domain_only: false, email_username: null }
+        };
+      }
     }
   }
 
   // We have name and phone but need email (NEW FLOW: first name → last name → phone → email → intake questions) (SKIP if in message flow)
   if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     let normalizedEmail = lower.trim();
+
+    // Step 0: If input contains a valid email, extract just that (handles TTS echo like "e S a q I b s h ams8@gmail.com.")
+    // TTS echo creates noise like single letters at the start, but the actual email is usually intact
+    const fullEmailMatch = normalizedEmail.match(/\b([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+    if (fullEmailMatch) {
+      const extractedEmail = fullEmailMatch[1].toLowerCase();
+      console.log(`[CPA Fast] Extracted full email from noisy input: "${extractedEmail}" (original: "${normalizedEmail}")`);
+      normalizedEmail = extractedEmail;
+
+      // Skip all the spelling parsing - we have a full email
+      const confirmation = formatEmailForConfirmation(normalizedEmail);
+      return {
+        reply: `I have ${confirmation.spelling}. Is that correct?`,
+        mode: "general",
+        intent: "appointment",
+        collected_data: { email: normalizedEmail, email_pending_confirmation: true, email_username_only: false, email_domain_only: false }
+      };
+    }
 
     // Step 1: Handle common speech patterns and STT mishearings
     normalizedEmail = normalizedEmail
