@@ -428,18 +428,20 @@ function getCPAFastResponse(speech, session) {
   // Helper to detect and remove name spelling suffix
   // "my name is saqib, s a q i b" → "my name is saqib"
   // "john j o h n" → "john"
+  // "james j. a m e s" → "james" (handles periods from STT)
   const stripNameSpelling = (text) => {
     // Pattern: word followed by single letters that spell the same word
-    // Matches: "saqib, s a q i b", "saqib s a q i b", "john, j o h n"
-    const spellingMatch = text.match(/^(.+?\b([a-z]+))[,\s]+([a-z](?:[\s,]+[a-z])+)\s*$/i);
+    // Matches: "saqib, s a q i b", "saqib s a q i b", "john, j o h n", "james j. a m e s"
+    // Note: STT often adds periods after letters, so we include \. in separators
+    const spellingMatch = text.match(/^(.+?\b([a-z]+))[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s]*$/i);
 
     if (spellingMatch) {
       const fullPrefix = spellingMatch[1];      // "my name is saqib"
       const lastWord = spellingMatch[2];        // "saqib"
-      const lettersPart = spellingMatch[3];     // "s a q i b"
+      const lettersPart = spellingMatch[3];     // "s a q i b" or "j. a m e s"
 
-      // Extract just the letters (remove spaces/commas)
-      const letters = lettersPart.replace(/[\s,]+/g, '').toLowerCase();
+      // Extract just the letters (remove spaces/commas/periods)
+      const letters = lettersPart.replace(/[.\s,]+/g, '').toLowerCase();
 
       // Check if letters spell the last word (the name)
       if (lastWord.toLowerCase() === letters) {
