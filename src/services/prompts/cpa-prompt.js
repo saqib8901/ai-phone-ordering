@@ -1126,11 +1126,24 @@ function getCPAFastResponse(speech, session) {
     const hasFullEmail = /[@]/.test(lower) || /\b(at\s+\w+\s+dot|gmail|yahoo|outlook|hotmail|icloud|aol)\b/i.test(lower);
     if (hasFullEmail) {
       console.log(`[CPA Fast] Full email provided in username_only mode, parsing directly`);
-      // Try to extract the full email
-      const emailMatch = lower.match(/\b([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+
+      // Collapse spaced single letters before extracting email
+      // "s a q i b s h a m s 8@gmail.com" -> "saqibshams8@gmail.com"
+      let collapsed = lower;
+      const atIndex = collapsed.indexOf('@');
+      if (atIndex > 0) {
+        let username = collapsed.substring(0, atIndex);
+        let domain = collapsed.substring(atIndex);
+        // Collapse spaced single letters in username
+        username = username.replace(/\b([a-z0-9])\s+(?=[a-z0-9]\b)/gi, '$1').replace(/\s+/g, '');
+        domain = domain.replace(/\s+/g, '');
+        collapsed = username + domain;
+      }
+
+      const emailMatch = collapsed.match(/([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})/i);
       if (emailMatch) {
         const extractedEmail = emailMatch[1].toLowerCase();
-        console.log(`[CPA Fast] Extracted email: "${extractedEmail}"`);
+        console.log(`[CPA Fast] Extracted email: "${extractedEmail}" (collapsed from: "${lower}")`);
         const confirmation = formatEmailForConfirmation(extractedEmail);
         return {
           reply: `I have ${confirmation.spelling}. Is that correct?`,
@@ -1185,7 +1198,18 @@ function getCPAFastResponse(speech, session) {
   // Handle domain-only correction (user said the username was correct, only domain is wrong)
   if (collectedData.email_domain_only && collectedData.email_username) {
     // FIRST: Check if user provided a full email - parse it directly
-    const emailMatch = lower.match(/\b([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+    // Collapse spaced single letters before extracting email
+    let collapsed = lower;
+    const atIndex = collapsed.indexOf('@');
+    if (atIndex > 0) {
+      let username = collapsed.substring(0, atIndex);
+      let domain = collapsed.substring(atIndex);
+      username = username.replace(/\b([a-z0-9])\s+(?=[a-z0-9]\b)/gi, '$1').replace(/\s+/g, '');
+      domain = domain.replace(/\s+/g, '');
+      collapsed = username + domain;
+    }
+
+    const emailMatch = collapsed.match(/([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})/i);
     if (emailMatch) {
       const extractedEmail = emailMatch[1].toLowerCase();
       console.log(`[CPA Fast] Full email provided in domain_only mode: "${extractedEmail}"`);
@@ -1243,22 +1267,44 @@ function getCPAFastResponse(speech, session) {
   if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && collectedData.last_name && collectedData.phone && !collectedData.email) {
     let normalizedEmail = lower.trim();
 
-    // Step 0: If input contains a valid email, extract just that (handles TTS echo like "e S a q I b s h ams8@gmail.com.")
-    // TTS echo creates noise like single letters at the start, but the actual email is usually intact
-    const fullEmailMatch = normalizedEmail.match(/\b([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})\b/i);
-    if (fullEmailMatch) {
-      const extractedEmail = fullEmailMatch[1].toLowerCase();
-      console.log(`[CPA Fast] Extracted full email from noisy input: "${extractedEmail}" (original: "${normalizedEmail}")`);
-      normalizedEmail = extractedEmail;
+    // Step 0: Handle spelled-out email with @ or domain
+    // Input like "e s a q i b s h a m s 8@gmail.com" should become "saqibshams8@gmail.com"
+    if (/@/.test(normalizedEmail) || /\b(at|gmail|yahoo|outlook|hotmail)\b/i.test(normalizedEmail)) {
+      // First, collapse single-letter sequences (TTS echo + user spelling)
+      // "e s a q i b s h a m s 8@gmail.com" -> "esaqibshams 8@gmail.com" -> "saqibshams8@gmail.com"
 
-      // Skip all the spelling parsing - we have a full email
-      const confirmation = formatEmailForConfirmation(normalizedEmail);
-      return {
-        reply: `I have ${confirmation.spelling}. Is that correct?`,
-        mode: "general",
-        intent: "appointment",
-        collected_data: { email: normalizedEmail, email_pending_confirmation: true, email_username_only: false, email_domain_only: false }
-      };
+      // Split by @ to handle username and domain separately
+      const atIndex = normalizedEmail.indexOf('@');
+      let username = atIndex > 0 ? normalizedEmail.substring(0, atIndex) : normalizedEmail;
+      let domainPart = atIndex > 0 ? normalizedEmail.substring(atIndex) : '';
+
+      // Collapse spaced single letters in username: "e s a q i b s h a m s 8" -> "esaqibshams8"
+      // Pattern: single letter followed by space(s), repeated
+      username = username.replace(/\b([a-z0-9])\s+(?=[a-z0-9]\b)/gi, '$1');
+
+      // Remove any remaining spaces in username
+      username = username.replace(/\s+/g, '');
+
+      // Clean domain part too
+      domainPart = domainPart.replace(/\s+/g, '');
+
+      const collapsedEmail = username + domainPart;
+
+      // Now try to extract a valid email from the collapsed string
+      const fullEmailMatch = collapsedEmail.match(/([a-z0-9][a-z0-9._+-]*@[a-z0-9.-]+\.[a-z]{2,})/i);
+      if (fullEmailMatch) {
+        const extractedEmail = fullEmailMatch[1].toLowerCase();
+        console.log(`[CPA Fast] Collapsed and extracted email: "${extractedEmail}" (original: "${normalizedEmail}")`);
+
+        // Skip all the spelling parsing - we have a full email
+        const confirmation = formatEmailForConfirmation(extractedEmail);
+        return {
+          reply: `I have ${confirmation.spelling}. Is that correct?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { email: extractedEmail, email_pending_confirmation: true, email_username_only: false, email_domain_only: false }
+        };
+      }
     }
 
     // Step 1: Handle common speech patterns and STT mishearings
