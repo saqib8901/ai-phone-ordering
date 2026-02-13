@@ -794,8 +794,14 @@ function getCPAFastResponse(speech, session) {
         collected_data: { is_new_client: false }
       };
     }
-    // Let OpenAI handle other responses
-    return null;
+    // FALLBACK: Re-ask the question
+    console.log(`[CPA Fast] APPT FLOW - Q1 not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. Is this your first time filing with us?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // Question 2: What is the reason for your call?
@@ -846,8 +852,14 @@ function getCPAFastResponse(speech, session) {
         collected_data: { tax_type: storeExactResponse(speech) }
       };
     }
-    // Let OpenAI handle very short or very long responses
-    return null;
+    // FALLBACK: Re-ask the question
+    console.log(`[CPA Fast] APPT FLOW - Q2 not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What is the reason for your call?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // Question 3: How did you hear about us?
@@ -898,8 +910,14 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // Let OpenAI handle other responses
-    return null;
+    // FALLBACK: Re-ask the question
+    console.log(`[CPA Fast] APPT FLOW - Q3 not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. How did you hear about us?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // ============================================================
@@ -941,9 +959,15 @@ function getCPAFastResponse(speech, session) {
       }
     }
 
-    // If we're here and need a name, let OpenAI handle it
-    // DON'T match other patterns - we need the name first
-    return null;
+    // FALLBACK: Re-ask for first name instead of letting OpenAI take over
+    // This prevents OpenAI from generating incorrect responses
+    console.log(`[CPA Fast] APPT FLOW - first name not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your first name?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // We have first name but need last name (SKIP if in message flow)
@@ -988,8 +1012,14 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // Let OpenAI handle other responses when we need last name
-    return null;
+    // FALLBACK: Re-ask for last name instead of letting OpenAI take over
+    console.log(`[CPA Fast] APPT FLOW - last name not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your last name?`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // Helper to format phone number for TTS confirmation
@@ -1604,8 +1634,14 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // Let OpenAI handle if we couldn't parse an email
-    return null;
+    // FALLBACK: Re-ask for email instead of letting OpenAI take over
+    console.log(`[CPA Fast] APPT FLOW - email not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your email address? You can spell it out letter by letter.`,
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
   }
 
   // ============================================================
@@ -2849,7 +2885,14 @@ function getCPAFastResponse(speech, session) {
         collected_data: { msg_reason: reason.substring(0, 200) }
       };
     }
-    return null;
+    // FALLBACK: Re-ask
+    console.log(`[CPA Fast] MESSAGE FLOW - Q2 not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What is the reason for your call?`,
+      mode: "message",
+      intent: "message",
+      collected_data: {}
+    };
   }
 
   // MESSAGE FLOW Q3: How did you hear about us?
@@ -2903,7 +2946,14 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    return null;
+    // FALLBACK: Re-ask
+    console.log(`[CPA Fast] MESSAGE FLOW - Q3 not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. How did you hear about us?`,
+      mode: "message",
+      intent: "message",
+      collected_data: {}
+    };
   }
 
   // MESSAGE FLOW: Awaiting message - capture whatever they say
