@@ -261,8 +261,72 @@ function getCPAFastResponse(speech, session) {
   const collectedData = flow.collectedData || {};
   const step = flow.step || 'initial';
 
-  // Check if we're in message flow - used to skip appointment-only handlers
-  const isMessageFlowActive = session?.cpaIntent === 'message';
+  // ============================================================
+  // EARLY MESSAGE FLOW DETECTION - Check BEFORE any other patterns
+  // This handles session persistence issues on Render
+  // ============================================================
+  const msgFlow = session?.cpaMessageFlow || {};
+  const msgData = msgFlow.collectedData || {};
+
+  // Debug: Log message flow state early
+  console.log(`[CPA Fast] EARLY CHECK - cpaIntent: ${session?.cpaIntent}, msgFlow.step: ${msgFlow.step}, awaiting: ${msgData.awaiting_message}, captured: ${msgData.message_captured}`);
+
+  // Check multiple indicators that we're in message flow
+  const isMessageFlowActive = session?.cpaIntent === 'message' ||
+    msgFlow.step === 'collect_info' ||
+    msgData.first_name ||
+    msgData.awaiting_message ||
+    msgData.message_captured;
+
+  // PRIORITY 0: If awaiting_message is set, capture the message NOW
+  // This MUST happen before ANY other pattern matching
+  if (msgData.awaiting_message && !msgData.message_captured && lower.length > 5) {
+    // Check for end-of-message indicators
+    const hasEndIndicator = /\b(that'?s\s*(it|all)|i'?m\s*done|done|finished|that\s*is\s*(it|all)|end\s*message)\b/i.test(lower);
+
+    // Skip confirmations like "yes", "no", "ok"
+    const isJustConfirmation = /^(yes|no|ok|okay|sure|yeah|yep|got it|thanks)$/i.test(lower);
+
+    if (!isJustConfirmation) {
+      // Remove the end indicator from the message content
+      let messageContent = speech;
+      if (hasEndIndicator) {
+        messageContent = speech.replace(/\s*(that'?s\s*(it|all)|i'?m\s*done|done|finished|that\s*is\s*(it|all)|end\s*message)\s*[.!]?$/i, '').trim();
+      }
+
+      console.log(`[CPA Fast] EARLY CAPTURE: Message captured (${hasEndIndicator ? 'user said done' : 'long message'}): "${messageContent.substring(0, 50)}..."`);
+      return {
+        reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
+        mode: "message",
+        intent: "message",
+        collected_data: {
+          message_content: messageContent,
+          message_captured: true
+        }
+      };
+    }
+  }
+
+  // FALLBACK MESSAGE CAPTURE: Detect message-like speech even if session doesn't persist
+  // If the speech is long (>30 chars), contains message-like content, and ends with "that's it"
+  // AND doesn't look like an appointment request, capture it as a message
+  const looksLikeMessage = lower.length > 30 &&
+    /\b(that'?s\s*(it|all)|i'?m\s*done|done|finished)\b/i.test(lower) &&
+    !/\b(appointment|schedule|book|available|earliest)\b/i.test(lower);
+
+  if (looksLikeMessage && !msgData.message_captured) {
+    let messageContent = speech.replace(/\s*(that'?s\s*(it|all)|i'?m\s*done|done|finished)\s*[.!]?$/i, '').trim();
+    console.log(`[CPA Fast] FALLBACK CAPTURE: Long message with "done" indicator: "${messageContent.substring(0, 50)}..."`);
+    return {
+      reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
+      mode: "message",
+      intent: "message",
+      collected_data: {
+        message_content: messageContent,
+        message_captured: true
+      }
+    };
+  }
 
   // Debug logging - trace intake question flow
   console.log(`[CPA Fast] Step: ${step}, preferred_time: ${collectedData.preferred_time ? 'SET' : 'NOT SET'}, is_new_client: ${collectedData.is_new_client}, tax_type: ${collectedData.tax_type}, referral: ${collectedData.referral_source}, name: ${collectedData.first_name || ''} ${collectedData.last_name || ''}, phone: ${collectedData.phone || 'NOT SET'}`);
@@ -2468,7 +2532,7 @@ function getCPAFastResponse(speech, session) {
     // If they say skip or no email
     if (/\b(skip|no email|don't have|none)\b/i.test(lower)) {
       return {
-        reply: `No problem. You can leave your message now. I'll be listening.`,
+        reply: `No problem. Go ahead and leave your message now. Say "done" when you're finished.`,
         mode: "message",
         intent: "message",
         collected_data: { email: 'skipped', awaiting_message: true }
@@ -2480,13 +2544,13 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW: Collect email (use Deepgram for better transcription)
   if (isInMessageFlow && messageData.phone && !messageData.email) {
-    // Skip email if user says so
+    // Skip email if user says so - go directly to message prompt
     if (/\b(skip|no email|don't have|none)\b/i.test(lower) && lower.length < 20) {
       return {
-        reply: `No problem. Is this your first time contacting Ahad and Co?`,
+        reply: `No problem. Go ahead and leave your message now. Say "done" when you're finished.`,
         mode: "message",
         intent: "message",
-        collected_data: { email: 'skipped' }
+        collected_data: { email: 'skipped', awaiting_message: true }
       };
     }
 
@@ -2527,12 +2591,13 @@ function getCPAFastResponse(speech, session) {
       const normalizedEmail = normalizeEmail(collapsed);
       if (normalizedEmail && normalizedEmail.includes('@')) {
         console.log(`[CPA Fast] Message flow - normalized email: "${transcriptToUse}" -> "${normalizedEmail}"`);
+        // SIMPLIFIED: Skip intake questions, go directly to message prompt
         return {
-          reply: `Got it, ${normalizedEmail}. Is this your first time contacting Ahad and Co?`,
+          reply: `Got it, ${normalizedEmail}. Go ahead and leave your message now. Say "done" when you're finished.`,
           mode: "message",
           intent: "message",
-          collected_data: { email: normalizedEmail },
-          use_deepgram_for_email: true
+          collected_data: { email: normalizedEmail, awaiting_message: true },
+          use_deepgram_for_email: false  // Don't need Deepgram for message
         };
       }
     }
