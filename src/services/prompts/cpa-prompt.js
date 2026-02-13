@@ -2527,9 +2527,8 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW Q1: Is this your first time contacting us?
   if (isInMessageFlow && messageData.email && messageData.msg_is_new_client === undefined) {
-    // Yes responses - include common affirmations like "ok", "k", "sure", "alright"
-    // These are often said in response to a yes/no question meaning "yes"
-    if (/^(yes|yeah|yep|yup|ok|okay|k|sure|alright|right|correct|uh huh|mm hmm|mhm|first time|new|never|it is|i am)\b/i.test(lower)) {
+    // Yes responses - match anywhere in string (user might say "yes it is" or "this is my first time")
+    if (/\b(yes|yeah|yep|yup|ok|okay|sure|alright|correct|first\s*time|new\s*(here|client|customer)?|never|it is|i am)\b/i.test(lower)) {
       return {
         reply: "Welcome! What is the reason for your call today?",
         mode: "message",
@@ -2537,8 +2536,8 @@ function getCPAFastResponse(speech, session) {
         collected_data: { msg_is_new_client: true }
       };
     }
-    // No responses (returning contact)
-    if (/^(no|nope|nah|not really|returning|been here|contacted before|called before|existing|already|have before)\b/i.test(lower)) {
+    // No responses (returning contact) - match anywhere
+    if (/\b(no|nope|nah|not\s*really|returning|been\s*here|contacted\s*before|called\s*before|existing|already|have\s*before|again|back)\b/i.test(lower)) {
       return {
         reply: "Great to hear from you again! What is the reason for your call today?",
         mode: "message",
@@ -2546,8 +2545,8 @@ function getCPAFastResponse(speech, session) {
         collected_data: { msg_is_new_client: false }
       };
     }
-    // Handle unclear responses - ask again with clearer options
-    if (lower.length < 15) {
+    // Handle unclear short responses - ask again
+    if (lower.length < 20) {
       return {
         reply: "Sorry, I didn't catch that. Is this your first time contacting Ahad and Co?",
         mode: "message",
@@ -2555,7 +2554,15 @@ function getCPAFastResponse(speech, session) {
         collected_data: {}
       };
     }
-    return null;
+    // Long response that doesn't match yes/no - assume new client and move on
+    // (They might have already started explaining their reason for calling)
+    console.log(`[CPA Fast] Long response to new client question - assuming first time: "${speech.substring(0, 50)}..."`);
+    return {
+      reply: "Got it. What is the reason for your call today?",
+      mode: "message",
+      intent: "message",
+      collected_data: { msg_is_new_client: true }
+    };
   }
 
   // MESSAGE FLOW Q2: What is the reason for your call?
@@ -2596,7 +2603,7 @@ function getCPAFastResponse(speech, session) {
       }
     }
 
-    // If no pattern matched, store exact response
+    // If no pattern matched but response is short, store as referral and prompt for message
     if (lower.length > 1 && lower.length < 100) {
       const referral = speech.charAt(0).toUpperCase() + speech.slice(1);
       return {
@@ -2606,6 +2613,24 @@ function getCPAFastResponse(speech, session) {
         collected_data: { msg_referral: referral.substring(0, 100), awaiting_message: true }
       };
     }
+
+    // If response is >= 100 chars, user probably started their message already
+    // Treat it as the message and skip the referral question
+    if (lower.length >= 100) {
+      console.log(`[CPA Fast] Long response to referral question - treating as message: "${speech.substring(0, 50)}..."`);
+      return {
+        reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
+        mode: "message",
+        intent: "message",
+        collected_data: {
+          msg_referral: 'not provided',
+          awaiting_message: true,
+          message_content: speech,
+          message_captured: true
+        }
+      };
+    }
+
     return null;
   }
 
