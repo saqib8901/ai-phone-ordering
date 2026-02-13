@@ -2334,7 +2334,7 @@ function getCPAFastResponse(speech, session) {
 
   // Debug logging for message flow state
   if (isInMessageFlow) {
-    console.log(`[CPA Fast] MESSAGE FLOW - first_name=${messageData.first_name || 'null'}, last_name=${messageData.last_name || 'null'}, phone=${messageData.phone || 'null'}, email=${messageData.email || 'null'}, awaiting=${messageData.awaiting_message || false}, captured=${messageData.message_captured || false}`);
+    console.log(`[CPA Fast] MESSAGE FLOW - first_name=${messageData.first_name || 'null'}, last_name=${messageData.last_name || 'null'}, phone=${messageData.phone || 'null'}, email=${messageData.email || 'null'}, msg_referral=${messageData.msg_referral || 'null'}, awaiting=${messageData.awaiting_message || false}, captured=${messageData.message_captured || false}`);
   }
 
   // TRIGGER: User wants to leave a message
@@ -2635,7 +2635,12 @@ function getCPAFastResponse(speech, session) {
   }
 
   // MESSAGE FLOW: Awaiting message - capture whatever they say
-  if (isInMessageFlow && messageData.awaiting_message && !messageData.message_content) {
+  // awaiting_message is set after Q3 (referral) is answered
+  // FALLBACK: Also check if msg_referral is set (means Q3 was answered, session might not persist awaiting_message)
+  const shouldCaptureMessage = messageData.awaiting_message || (messageData.msg_referral && !messageData.message_content);
+  console.log(`[CPA Fast] Message capture check - awaiting_message: ${messageData.awaiting_message}, msg_referral: ${messageData.msg_referral}, shouldCapture: ${shouldCaptureMessage}`);
+
+  if (isInMessageFlow && shouldCaptureMessage && !messageData.message_content) {
     // Check for end-of-message phrases: "that's it", "that's all", "I'm done", etc.
     const endMessagePattern = /\b(that'?s\s*(it|all)|i'?m\s*done|done|finished|end\s*message|that\s*is\s*(it|all))\s*[.!]?$/i;
     const isEndMessage = endMessagePattern.test(lower);
