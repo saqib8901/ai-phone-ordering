@@ -2482,7 +2482,24 @@ function getCPAFastResponse(speech, session) {
     // AND regular emails ("saqib@gmail.com"). The direct regex was incorrectly
     // matching partial emails like "8@gmail.com" from "a q i b s h a m s 8@gmail.com"
     if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period|gmail|yahoo|outlook|hotmail|icloud)\b/i.test(transcriptToUse)) {
-      const normalizedEmail = normalizeEmail(transcriptToUse);
+      // Collapse spaced single letters before normalizing email
+      // "s a q i b s h a m s 8@gmail.com" -> "saqibshams8@gmail.com"
+      let collapsed = transcriptToUse;
+      const atIndex = collapsed.indexOf('@');
+      if (atIndex > 0) {
+        let username = collapsed.substring(0, atIndex);
+        let domain = collapsed.substring(atIndex);
+        // Collapse single letters with spaces: "s a q i b" -> "saqib"
+        username = username.replace(/\b([a-z0-9])\s+(?=[a-z0-9]\b)/gi, '$1');
+        username = username.replace(/\s+/g, '');
+        domain = domain.replace(/\s+/g, '');
+        collapsed = username + domain;
+      } else {
+        // No @ found yet, collapse all spaced single letters
+        collapsed = collapsed.replace(/\b([a-z0-9])\s+(?=[a-z0-9]\b)/gi, '$1');
+      }
+
+      const normalizedEmail = normalizeEmail(collapsed);
       if (normalizedEmail && normalizedEmail.includes('@')) {
         console.log(`[CPA Fast] Message flow - normalized email: "${transcriptToUse}" -> "${normalizedEmail}"`);
         return {
