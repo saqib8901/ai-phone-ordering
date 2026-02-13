@@ -2327,12 +2327,26 @@ function getCPAFastResponse(speech, session) {
   // Flow: first_name → last_name → phone → email → record message
   // ============================================================
 
-  // Check if we're in message flow
+  // Check if we're in message flow - use multiple indicators since session may not persist perfectly
   const messageFlow = session?.cpaMessageFlow || {};
   const messageData = messageFlow.collectedData || {};
-  const isInMessageFlow = session?.cpaIntent === 'message' || messageFlow.step;
+
+  // More robust message flow detection - check multiple indicators
+  const hasMessageSpecificData = messageData.msg_is_new_client !== undefined ||
+    messageData.msg_reason ||
+    messageData.msg_referral ||
+    messageData.awaiting_message ||
+    messageData.message_content ||
+    messageData.message_captured;
+
+  const isInMessageFlow = session?.cpaIntent === 'message' ||
+    messageFlow.step ||
+    hasMessageSpecificData ||
+    // If we have name/phone/email in message flow but no appointment data, assume message flow
+    (messageData.first_name && !session?.cpaAppointmentFlow?.collectedData?.first_name);
 
   // Debug logging for message flow state
+  console.log(`[CPA Fast] Message flow check - cpaIntent: ${session?.cpaIntent}, flowStep: ${messageFlow.step}, hasSpecificData: ${hasMessageSpecificData}, isInMessageFlow: ${isInMessageFlow}`);
   if (isInMessageFlow) {
     console.log(`[CPA Fast] MESSAGE FLOW - first_name=${messageData.first_name || 'null'}, last_name=${messageData.last_name || 'null'}, phone=${messageData.phone || 'null'}, email=${messageData.email || 'null'}, msg_referral=${messageData.msg_referral || 'null'}, awaiting=${messageData.awaiting_message || false}, captured=${messageData.message_captured || false}`);
   }
@@ -2525,6 +2539,31 @@ function getCPAFastResponse(speech, session) {
     return null;
   }
 
+  // CONTEXT-BASED FALLBACK: Detect message flow from conversation history
+  // If AI's last message asked "first time contacting" and user responds yes/no, handle it
+  const lastAIMessage = conversationHistory?.filter(m => m.role === 'assistant').slice(-1)[0]?.content?.toLowerCase() || '';
+  const askedFirstTimeQuestion = lastAIMessage.includes('first time contacting') || lastAIMessage.includes('first time filing');
+
+  if (askedFirstTimeQuestion && !messageData.msg_is_new_client) {
+    console.log(`[CPA Fast] CONTEXT FALLBACK: Detected "first time" question in last AI message`);
+    if (/\b(yes|yeah|yep|yup|ok|okay|sure|alright|correct|first\s*time|new|never|it is|i am)\b/i.test(lower)) {
+      return {
+        reply: "Welcome! What is the reason for your call today?",
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_is_new_client: true }
+      };
+    }
+    if (/\b(no|nope|nah|not\s*really|returning|been\s*here|contacted|called|existing|already|have\s*before|again|back)\b/i.test(lower)) {
+      return {
+        reply: "Great to hear from you again! What is the reason for your call today?",
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_is_new_client: false }
+      };
+    }
+  }
+
   // MESSAGE FLOW Q1: Is this your first time contacting us?
   if (isInMessageFlow && messageData.email && messageData.msg_is_new_client === undefined) {
     // Yes responses - match anywhere in string (user might say "yes it is" or "this is my first time")
@@ -2562,6 +2601,69 @@ function getCPAFastResponse(speech, session) {
       mode: "message",
       intent: "message",
       collected_data: { msg_is_new_client: true }
+    };
+  }
+
+  // CONTEXT FALLBACK: If AI just asked "reason for your call" - assume message flow Q2
+  const askedReasonQuestion = lastAIMessage.includes('reason for your call') || lastAIMessage.includes('reason for calling');
+  if (askedReasonQuestion && !messageData.msg_reason && lower.length > 2 && lower.length < 300) {
+    console.log(`[CPA Fast] CONTEXT FALLBACK: Detected "reason for call" question in last AI message`);
+    const reason = speech.charAt(0).toUpperCase() + speech.slice(1);
+    return {
+      reply: "Got it. How did you hear about us?",
+      mode: "message",
+      intent: "message",
+      collected_data: { msg_reason: reason.substring(0, 200) }
+    };
+  }
+
+  // CONTEXT FALLBACK: If AI just asked "how did you hear about us" - assume message flow Q3
+  const askedReferralQuestion = lastAIMessage.includes('how did you hear about us') || lastAIMessage.includes('hear about us');
+  if (askedReferralQuestion && !messageData.msg_referral) {
+    console.log(`[CPA Fast] CONTEXT FALLBACK: Detected "how did you hear" question in last AI message`);
+    // Common referral sources
+    const referralPatterns = [
+      { pattern: /\b(google|search|online|internet|website)\b/i, source: 'Google/Online' },
+      { pattern: /\b(yelp)\b/i, source: 'Yelp' },
+      { pattern: /\b(friend|family|relative|referral|someone|coworker|colleague)\b/i, source: 'Referral' },
+      { pattern: /\b(facebook|instagram|social media|tiktok)\b/i, source: 'Social Media' },
+      { pattern: /\b(drive|drove|driving|walked|walk|sign|saw)\b/i, source: 'Drove/Walked By' },
+      { pattern: /\b(repeat|returning|before|last year)\b/i, source: 'Returning Client' }
+    ];
+    for (const { pattern, source } of referralPatterns) {
+      if (pattern.test(lower)) {
+        return {
+          reply: `Great! Now you can leave your message. Go ahead, I'm listening.`,
+          mode: "message",
+          intent: "message",
+          collected_data: { msg_referral: source, awaiting_message: true }
+        };
+      }
+    }
+    // Any other response, store and continue
+    if (lower.length > 1) {
+      const referral = lower.length < 100 ? speech.charAt(0).toUpperCase() + speech.slice(1) : 'not provided';
+      return {
+        reply: `Got it! Now you can leave your message. Go ahead, I'm listening.`,
+        mode: "message",
+        intent: "message",
+        collected_data: { msg_referral: referral.substring(0, 100), awaiting_message: true }
+      };
+    }
+  }
+
+  // CONTEXT FALLBACK: If AI said "go ahead, I'm listening" - capture the message
+  const askedForMessage = lastAIMessage.includes("go ahead") && (lastAIMessage.includes("listening") || lastAIMessage.includes("message"));
+  if (askedForMessage && lower.length > 20 && !messageData.message_captured) {
+    console.log(`[CPA Fast] CONTEXT FALLBACK: Detected "go ahead, listening" in last AI message - capturing message`);
+    return {
+      reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
+      mode: "message",
+      intent: "message",
+      collected_data: {
+        message_content: speech,
+        message_captured: true
+      }
     };
   }
 
