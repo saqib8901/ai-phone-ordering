@@ -33,7 +33,21 @@ function normalizeEmail(rawEmail) {
   // The valid email pattern with @ and domain should be extracted before spaces are removed
   const preExtractEmail = normalized.match(/([a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
   if (preExtractEmail) {
-    const extracted = preExtractEmail[1].toLowerCase();
+    let extracted = preExtractEmail[1].toLowerCase();
+    // Clean up username: remove periods that shouldn't be there (STT artifacts)
+    // "s.aqibshams8@gmail.com" -> "saqibshams8@gmail.com"
+    // But preserve intentional periods like "john.doe@gmail.com"
+    const atIdx = extracted.indexOf('@');
+    if (atIdx > 0) {
+      let username = extracted.substring(0, atIdx);
+      const domain = extracted.substring(atIdx);
+      // Remove leading/trailing periods from username
+      username = username.replace(/^\.+|\.+$/g, '');
+      // Remove periods that follow a single letter at the start (STT artifact)
+      // "s.aqib" -> "saqib" but "john.doe" stays "john.doe"
+      username = username.replace(/^([a-z])\.(?=[a-z]{2,})/i, '$1');
+      extracted = username + domain;
+    }
     // Validate it looks reasonable (has @ and domain)
     if (extracted.includes('@') && extracted.includes('.')) {
       console.log(`[CPA Flow] Pre-extracted valid email: "${rawEmail}" -> "${extracted}"`);
