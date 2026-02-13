@@ -889,10 +889,29 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
           console.log(`[Voice] Message flow state:`, JSON.stringify(session.cpaMessageFlow.collectedData));
         }
 
+        // Stop Deepgram stream after message flow email is collected (saves resources)
+        const msgDataCheck = session.cpaMessageFlow.collectedData;
+        if (session.deepgramStreamActive && msgDataCheck.email && !msgDataCheck.awaiting_message) {
+          console.log(`[Voice] Message flow email collected, stopping Deepgram stream for call ${callSid}`);
+          const stopStream = twiml.stop();
+          stopStream.stream({ name: 'deepgram-email' });
+          session.deepgramStreamActive = false;
+          clearStream(callSid);
+        }
+
         // Check if message was captured - trigger GHL sync and hang up
         const msgData = session.cpaMessageFlow.collectedData;
         if (msgData.message_captured && msgData.first_name && msgData.phone && !session.cpaMessageFlow.sent) {
           console.log(`[Voice] Message captured - saving to GHL and hanging up`);
+
+          // Stop Deepgram stream if still active
+          if (session.deepgramStreamActive) {
+            console.log(`[Voice] Stopping Deepgram stream before hang up for call ${callSid}`);
+            const stopStream = twiml.stop();
+            stopStream.stream({ name: 'deepgram-email' });
+            session.deepgramStreamActive = false;
+            clearStream(callSid);
+          }
 
           // Trigger handleMessageFlow to save to GHL
           const cpaFlowHandler = require('../lib/cpa-flow-handler');

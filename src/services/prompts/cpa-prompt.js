@@ -1707,7 +1707,9 @@ function getCPAFastResponse(speech, session) {
   // PRIORITY 4: INITIAL FLOW (only when step is initial)
   // ============================================================
 
-  if (step === 'initial' || step === 'check_availability') {
+  // IMPORTANT: Skip initial flow handlers when in message flow
+  // Otherwise "help with taxes" in user's message would trigger appointment booking!
+  if ((step === 'initial' || step === 'check_availability') && !isMessageFlowActive) {
     // Greetings - ONLY match short, pure greetings (not "hi, I need help with taxes")
     // Match: "hi", "hello", "hey there", "good morning"
     // DON'T match: "hi I need help", "hello this is John"
