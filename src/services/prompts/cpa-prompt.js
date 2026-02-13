@@ -2636,14 +2636,34 @@ function getCPAFastResponse(speech, session) {
     // AND regular emails ("saqib@gmail.com"). The direct regex was incorrectly
     // matching partial emails like "8@gmail.com" from "a q i b s h a m s 8@gmail.com"
     if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period|gmail|yahoo|outlook|hotmail|icloud)\b/i.test(transcriptToUse)) {
-      // Strip leading TTS echo - single letter at start from AI speech ending (e.g., "address" -> "e")
-      // "e S a q I b shams8@gmail.com" -> "S a q I b shams8@gmail.com"
-      // Must handle mixed case (Deepgram preserves case) and any single letter
+      // Strip leading TTS echo/misrecognition - up to 2 single letters at start
+      // "e o S a q I b shams8@gmail.com" -> "S a q I b shams8@gmail.com"
+      // The "e o" comes from: AI saying "email" bleeding over, OR Deepgram mishearing first letters
+      // Must handle mixed case (Deepgram preserves case)
       let collapsed = transcriptToUse;
-      const ttsEchoMatch = collapsed.match(/^([a-zA-Z])\s+([a-zA-Z])/);
-      if (ttsEchoMatch && ttsEchoMatch[1].length === 1) {
-        collapsed = collapsed.substring(2); // Remove single letter + space
-        console.log(`[CPA Fast] MESSAGE FLOW - stripped TTS echo letter "${ttsEchoMatch[1]}": "${transcriptToUse}" -> "${collapsed}"`);
+      let strippedLetters = [];
+
+      // Strip up to 2 leading single letters (common pattern: "e", "e o", "i o", etc.)
+      // Safety: only strip if remaining string has 4+ letter groups (enough for username)
+      for (let i = 0; i < 2; i++) {
+        const echoMatch = collapsed.match(/^([a-zA-Z])\s+([a-zA-Z])/);
+        if (echoMatch) {
+          const remaining = collapsed.substring(2);
+          // Count remaining spaced letters/digits before @ or end
+          const letterGroups = remaining.split(/\s+/).filter(g => /^[a-zA-Z0-9]$/.test(g) || g.includes('@'));
+          if (letterGroups.length >= 4) {
+            strippedLetters.push(echoMatch[1]);
+            collapsed = remaining;
+          } else {
+            break; // Not enough letters left, stop stripping
+          }
+        } else {
+          break;
+        }
+      }
+
+      if (strippedLetters.length > 0) {
+        console.log(`[CPA Fast] MESSAGE FLOW - stripped leading letters "${strippedLetters.join(' ')}": "${transcriptToUse}" -> "${collapsed}"`);
       }
 
       // Collapse spaced single letters before normalizing email
