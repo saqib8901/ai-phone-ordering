@@ -121,13 +121,17 @@ function initMediaStreamServer(server) {
                   const timeSinceStart = streamStartTime ? Date.now() - streamStartTime : 0;
                   const trimmedTranscript = transcript.trim().toLowerCase();
                   const isSingleLetter = trimmedTranscript.length === 1;
+                  const isVowel = /^[aeiou]$/i.test(trimmedTranscript);
 
-                  // Filter single letters when transcript is empty BUT only for first 4 seconds (TTS echo from AI speech)
-                  // After 4 seconds, user is likely spelling their email - allow single letters through
-                  const isEchoSingleLetter = isSingleLetter && finalTranscript === '' && timeSinceStart < 4000;
+                  // More aggressive TTS echo filtering:
+                  // 1. ANY single letter in first 2 seconds (TTS just finished playing)
+                  // 2. Single VOWELS in first 4 seconds when transcript is empty (vowels echo from word endings like "address" -> "e")
+                  const isVeryEarlyEcho = isSingleLetter && timeSinceStart < 2000;
+                  const isVowelEcho = isVowel && finalTranscript === '' && timeSinceStart < 4000;
+                  const isEchoSingleLetter = isVeryEarlyEcho || isVowelEcho;
 
                   if (isEchoSingleLetter) {
-                    console.log(`[MediaStream] Ignoring TTS echo single letter: "${transcript}" (${timeSinceStart}ms after start, within 4s window)`);
+                    console.log(`[MediaStream] Ignoring TTS echo single letter: "${transcript}" (${timeSinceStart}ms after start, ${isVeryEarlyEcho ? 'very early' : 'vowel echo'})`);
                     return; // Skip this transcript
                   }
 
