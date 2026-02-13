@@ -2482,9 +2482,15 @@ function getCPAFastResponse(speech, session) {
     // AND regular emails ("saqib@gmail.com"). The direct regex was incorrectly
     // matching partial emails like "8@gmail.com" from "a q i b s h a m s 8@gmail.com"
     if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period|gmail|yahoo|outlook|hotmail|icloud)\b/i.test(transcriptToUse)) {
+      // Strip leading TTS echo - single vowel at start from AI speech ending (e.g., "address" -> "e")
+      // "e S a q I b shams8@gmail.com" -> "S a q I b shams8@gmail.com"
+      let collapsed = transcriptToUse.replace(/^[aeiou]\s+(?=[a-z])/i, '');
+      if (collapsed !== transcriptToUse) {
+        console.log(`[CPA Fast] MESSAGE FLOW - stripped TTS echo: "${transcriptToUse}" -> "${collapsed}"`);
+      }
+
       // Collapse spaced single letters before normalizing email
       // "s a q i b s h a m s 8@gmail.com" -> "saqibshams8@gmail.com"
-      let collapsed = transcriptToUse;
       const atIndex = collapsed.indexOf('@');
       if (atIndex > 0) {
         let username = collapsed.substring(0, atIndex);
