@@ -2636,9 +2636,18 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW: Awaiting message - capture whatever they say
   // awaiting_message is set after Q3 (referral) is answered
-  // FALLBACK: Also check if msg_referral is set (means Q3 was answered, session might not persist awaiting_message)
-  const shouldCaptureMessage = messageData.awaiting_message || (messageData.msg_referral && !messageData.message_content);
-  console.log(`[CPA Fast] Message capture check - awaiting_message: ${messageData.awaiting_message}, msg_referral: ${messageData.msg_referral}, shouldCapture: ${shouldCaptureMessage}`);
+  // FALLBACK 1: Check if msg_referral is set (Q3 answered)
+  // FALLBACK 2: Check if ANY intake question was answered AND we have all contact info
+  // This handles session persistence issues where some fields don't persist between requests
+  const hasContactInfo = messageData.first_name && messageData.phone && messageData.email;
+  const hasAnyIntake = messageData.msg_is_new_client !== undefined || messageData.msg_reason || messageData.msg_referral;
+  const isLongMessage = lower.length > 50; // Long message after all info collected is likely the actual message
+
+  const shouldCaptureMessage = messageData.awaiting_message ||
+    (messageData.msg_referral && !messageData.message_content) ||
+    (hasContactInfo && hasAnyIntake && isLongMessage && !messageData.message_content);
+
+  console.log(`[CPA Fast] Message capture check - awaiting: ${messageData.awaiting_message}, referral: ${messageData.msg_referral}, hasContact: ${hasContactInfo}, hasIntake: ${hasAnyIntake}, longMsg: ${isLongMessage}, shouldCapture: ${shouldCaptureMessage}`);
 
   if (isInMessageFlow && shouldCaptureMessage && !messageData.message_content) {
     // Check for end-of-message phrases: "that's it", "that's all", "I'm done", etc.
