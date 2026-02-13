@@ -495,15 +495,42 @@ function getCPAFastResponse(speech, session) {
   // "james j. a m e s" → "james" (handles periods from STT)
   // "Green g r e n" → "Green" (handles imperfect spelling - 'gren' close to 'green')
   const stripNameSpelling = (text) => {
-    // Pattern: word followed by single letters that spell the same word (or close to it)
-    // Matches: "saqib, s a q i b", "saqib s a q i b", "john, j o h n", "james j. a m e s"
-    // Note: STT often adds periods after letters, so we include \. in separators
-    const spellingMatch = text.match(/^(.+?\b([a-z]+))[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s]*$/i);
+    // PATTERN 1: Short name + spaced letters (just the name being spelled out)
+    // "green g r e n" → "green", "shams s h a m s" → "shams"
+    // This MUST be checked FIRST because the complex regex below fails for short inputs
+    const shortMatch = text.match(/^([a-z]{2,})[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s]*$/i);
+    if (shortMatch) {
+      const nameWord = shortMatch[1];           // "green"
+      const lettersPart = shortMatch[2];        // "g r e n"
+      const letters = lettersPart.replace(/[.\s,]+/g, '').toLowerCase();
+      const nameLower = nameWord.toLowerCase();
 
-    if (spellingMatch) {
-      const fullPrefix = spellingMatch[1];      // "my name is saqib"
-      const lastWord = spellingMatch[2];        // "saqib"
-      const lettersPart = spellingMatch[3];     // "s a q i b" or "j. a m e s"
+      // Exact match
+      if (nameLower === letters) {
+        console.log(`[CPA Fast] Detected short name spelling: "${nameWord}" spelled as "${lettersPart}" - removing spelling`);
+        return nameWord;  // Return just the name
+      }
+
+      // Fuzzy match (within 1-2 chars)
+      const lenDiff = Math.abs(nameLower.length - letters.length);
+      const startsMatch = nameLower.startsWith(letters.slice(0, 2)) || letters.startsWith(nameLower.slice(0, 2));
+      const similarEnough = lenDiff <= 2 && startsMatch && letters.length >= 3;
+
+      if (similarEnough) {
+        console.log(`[CPA Fast] Detected fuzzy short name spelling: "${nameWord}" ~= "${letters}" - removing spelling`);
+        return nameWord;  // Return just the name
+      }
+    }
+
+    // PATTERN 2: Longer phrase with name + spaced letters at end
+    // "my name is saqib, s a q i b" → "my name is saqib"
+    // Note: STT often adds periods after letters, so we include \. in separators
+    const longMatch = text.match(/^(.+?\b([a-z]{2,}))[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s]*$/i);
+
+    if (longMatch) {
+      const fullPrefix = longMatch[1];      // "my name is saqib"
+      const lastWord = longMatch[2];        // "saqib"
+      const lettersPart = longMatch[3];     // "s a q i b" or "j. a m e s"
 
       // Extract just the letters (remove spaces/commas/periods)
       const letters = lettersPart.replace(/[.\s,]+/g, '').toLowerCase();
