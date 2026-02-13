@@ -493,8 +493,9 @@ function getCPAFastResponse(speech, session) {
   // "my name is saqib, s a q i b" → "my name is saqib"
   // "john j o h n" → "john"
   // "james j. a m e s" → "james" (handles periods from STT)
+  // "Green g r e n" → "Green" (handles imperfect spelling - 'gren' close to 'green')
   const stripNameSpelling = (text) => {
-    // Pattern: word followed by single letters that spell the same word
+    // Pattern: word followed by single letters that spell the same word (or close to it)
     // Matches: "saqib, s a q i b", "saqib s a q i b", "john, j o h n", "james j. a m e s"
     // Note: STT often adds periods after letters, so we include \. in separators
     const spellingMatch = text.match(/^(.+?\b([a-z]+))[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s]*$/i);
@@ -506,10 +507,22 @@ function getCPAFastResponse(speech, session) {
 
       // Extract just the letters (remove spaces/commas/periods)
       const letters = lettersPart.replace(/[.\s,]+/g, '').toLowerCase();
+      const lastWordLower = lastWord.toLowerCase();
 
-      // Check if letters spell the last word (the name)
-      if (lastWord.toLowerCase() === letters) {
+      // Check if letters spell the last word (exact match)
+      if (lastWordLower === letters) {
         console.log(`[CPA Fast] Detected name spelling: "${lastWord}" spelled as "${lettersPart}" - removing spelling`);
+        return fullPrefix;  // Return without the spelling
+      }
+
+      // FUZZY MATCH: Handle imperfect spelling from STT (e.g., "Green" spelled as "g r e n")
+      // If letters are close enough to last word (within 1-2 chars and starts the same), consider it spelling
+      const lenDiff = Math.abs(lastWordLower.length - letters.length);
+      const startsMatch = lastWordLower.startsWith(letters.slice(0, 2)) || letters.startsWith(lastWordLower.slice(0, 2));
+      const similarEnough = lenDiff <= 2 && startsMatch && letters.length >= 3;
+
+      if (similarEnough) {
+        console.log(`[CPA Fast] Detected fuzzy name spelling: "${lastWord}" ~= "${letters}" (from "${lettersPart}") - removing spelling`);
         return fullPrefix;  // Return without the spelling
       }
     }
@@ -908,8 +921,13 @@ function getCPAFastResponse(speech, session) {
 
   // We have first name but need last name (SKIP if in message flow)
   if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && !collectedData.last_name) {
+    // First, strip any name spelling from the input
+    // "Shams s h a m s" -> "Shams", "Green g r e n" -> "Green"
+    const strippedLower = stripNameSpelling(lower);
+    console.log(`[CPA Fast] APPT FLOW last name - original: "${lower}", after strip: "${strippedLower}"`);
+
     // Match single or multi-word last names (e.g., "Smith", "Van Der Berg", "Scams shams")
-    const lastNameMatch = lower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
+    const lastNameMatch = strippedLower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
     const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
 
     if (lastNameMatch) {
@@ -2469,7 +2487,12 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW: Collect last name
   if (isInMessageFlow && messageData.first_name && !messageData.last_name) {
-    const lastNameMatch = lower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
+    // First, strip any name spelling from the input
+    // "Green g r e n" -> "Green", "Shams s h a m s" -> "Shams"
+    const strippedLower = stripNameSpelling(lower);
+    console.log(`[CPA Fast] MESSAGE FLOW last name - original: "${lower}", after strip: "${strippedLower}"`);
+
+    const lastNameMatch = strippedLower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
     const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
 
     if (lastNameMatch) {
