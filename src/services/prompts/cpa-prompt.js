@@ -2509,7 +2509,15 @@ function getCPAFastResponse(speech, session) {
         };
       }
     }
-    return null;
+
+    // FALLBACK: Re-ask for first name instead of letting OpenAI take over
+    console.log(`[CPA Fast] MESSAGE FLOW - first name not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your first name?`,
+      mode: "message",
+      intent: "message",
+      collected_data: {}
+    };
   }
 
   // MESSAGE FLOW: Collect last name
@@ -2547,7 +2555,15 @@ function getCPAFastResponse(speech, session) {
         collected_data: {}
       };
     }
-    return null;
+
+    // FALLBACK: Re-ask for last name instead of letting OpenAI take over
+    console.log(`[CPA Fast] MESSAGE FLOW - last name not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your last name?`,
+      mode: "message",
+      intent: "message",
+      collected_data: {}
+    };
   }
 
   // MESSAGE FLOW: Collect phone number
@@ -2589,7 +2605,15 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    return null;
+    // FALLBACK: Re-ask for phone number instead of letting OpenAI take over
+    // This prevents OpenAI from generating "leave your message" prematurely
+    console.log(`[CPA Fast] MESSAGE FLOW - phone not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your phone number? You can say the digits one at a time.`,
+      mode: "message",
+      intent: "message",
+      collected_data: {}
+    };
   }
 
   // MESSAGE FLOW: Collect email (use Deepgram for better transcription)
@@ -2652,8 +2676,16 @@ function getCPAFastResponse(speech, session) {
       }
     }
 
-    // Return null to trigger Deepgram/longer wait
-    return null;
+    // FALLBACK: Re-ask for email instead of letting OpenAI take over
+    // This prevents OpenAI from generating "leave your message" prematurely
+    console.log(`[CPA Fast] MESSAGE FLOW - email not recognized, re-asking. Input: "${lower}"`);
+    return {
+      reply: `I didn't catch that. What's your email address? You can spell it out letter by letter if that helps.`,
+      mode: "message",
+      intent: "message",
+      collected_data: {},
+      use_deepgram_for_email: true  // Keep trying with Deepgram
+    };
   }
 
   // CONTEXT-BASED FALLBACK: Detect message flow from conversation history
