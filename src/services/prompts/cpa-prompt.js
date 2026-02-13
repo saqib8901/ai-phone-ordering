@@ -2704,6 +2704,24 @@ function getCPAFastResponse(speech, session) {
     };
   }
 
+  // FINAL CATCH-ALL: If we're in message flow with all contact info and got a long message,
+  // capture it as the message even if session state is incomplete (handles session persistence issues)
+  if (isInMessageFlow && messageData.first_name && messageData.phone && lower.length > 30 && !messageData.message_content) {
+    // Make sure it's not just a short confirmation or intake answer
+    if (!/^(yes|no|ok|okay|sure|yeah|yep|got it|google|tiktok|instagram|facebook|friend|referral|returning|new|first time)\b/i.test(lower)) {
+      console.log(`[CPA Fast] CATCH-ALL: Capturing long message in message flow: "${speech.substring(0, 50)}..."`);
+      return {
+        reply: `Got your message. Someone will contact you soon. Thanks for calling Ahad and Co!`,
+        mode: "message",
+        intent: "message",
+        collected_data: {
+          message_content: speech,
+          message_captured: true
+        }
+      };
+    }
+  }
+
   // No match - let OpenAI handle it
   return null;
 }
