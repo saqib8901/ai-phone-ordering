@@ -2541,7 +2541,8 @@ function getCPAFastResponse(speech, session) {
 
   // CONTEXT-BASED FALLBACK: Detect message flow from conversation history
   // If AI's last message asked "first time contacting" and user responds yes/no, handle it
-  const lastAIMessage = conversationHistory?.filter(m => m.role === 'assistant').slice(-1)[0]?.content?.toLowerCase() || '';
+  const messages = session?.messages || [];
+  const lastAIMessage = messages.filter(m => m.role === 'assistant').slice(-1)[0]?.content?.toLowerCase() || '';
   const askedFirstTimeQuestion = lastAIMessage.includes('first time contacting') || lastAIMessage.includes('first time filing');
 
   if (askedFirstTimeQuestion && !messageData.msg_is_new_client) {
