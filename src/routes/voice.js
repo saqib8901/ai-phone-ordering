@@ -410,29 +410,43 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const deepgramLooksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[a-z]\s+[a-z]/i.test(deepgramResult);
     const twilioLooksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[,.\s]+[a-z]\s+[,.\s]+[a-z]/i.test(twilioResult);
 
-    // PRIORITY CHECK: Does Deepgram have a CLEAN email (xxx@domain.com)?
+    // PRIORITY CHECK 1: Does Deepgram have a CLEAN email (xxx@domain.com)?
     // If yes, ALWAYS prefer Deepgram - it correctly recognized the full email
     // "Saeedinster@gmail.com" is better than "E, e d, i n s t e r" (missing letters)
     const deepgramHasCleanEmail = /[a-z0-9]{3,}@[a-z]+\.[a-z]{2,}/i.test(deepgramResult);
 
-    if (deepgramHasCleanEmail) {
-      // Deepgram has a clean email pattern - use it (most reliable)
+    // PRIORITY CHECK 2: Does Twilio have a valid domain (gmail.com, etc.)?
+    // "at gmail.com" is better than "at g dot dot com" (broken domain)
+    const twilioHasValidDomain = /\b(gmail|yahoo|outlook|hotmail|icloud|aol)\.com\b/i.test(twilioResult);
+    const deepgramHasValidDomain = /\b(gmail|yahoo|outlook|hotmail|icloud|aol)\.com\b/i.test(deepgramResult);
+    const deepgramHasBrokenDomain = /\bg\s+dot|dot\s+dot|at\s+g\b/i.test(deepgramResult);
+
+    // PRIORITY CHECK 3: Does Deepgram have TTS echo words like "Thank" or "Thanks"?
+    const deepgramHasTTSEcho = /^(thank|thanks|great|okay|ok|sure|please)\b/i.test(deepgramResult);
+
+    if (deepgramHasCleanEmail && !deepgramHasTTSEcho) {
+      // Deepgram has a clean email pattern without TTS echo - use it (most reliable)
       console.log(`[Voice] Using Deepgram (has clean email): "${deepgramResult}" (Twilio had: "${twilioResult}")`);
       speech = deepgramResult;
       log({ path: 'deepgram_clean_email', deepgram: deepgramResult, twilio: twilioResult });
+    } else if (twilioHasValidDomain && (deepgramHasBrokenDomain || deepgramHasTTSEcho || !deepgramHasValidDomain)) {
+      // Twilio has valid domain and Deepgram doesn't or is broken - use Twilio
+      console.log(`[Voice] Using Twilio (has valid domain): "${twilioResult}"`);
+      speech = twilioResult;
+      log({ path: 'twilio_valid_domain', twilio: twilioResult, deepgram: deepgramResult });
     } else if (twilioLooksLikeEmail && twilioSpaced > deepgramSpaced + 2) {
       // Twilio has significantly more spaced letters AND Deepgram doesn't have clean email
       console.log(`[Voice] Using Twilio (more spaced letters: ${twilioSpaced} vs ${deepgramSpaced}): "${twilioResult}"`);
       speech = twilioResult;
       log({ path: 'twilio_email_preferred', twilio: twilioResult, deepgram: deepgramResult, twilioSpaced, deepgramSpaced });
-    } else if (deepgramLooksLikeEmail && deepgramResult.length >= 5) {
-      // Deepgram looks like email input, use it
+    } else if (deepgramLooksLikeEmail && deepgramResult.length >= 5 && !deepgramHasTTSEcho) {
+      // Deepgram looks like email input without TTS echo, use it
       console.log(`[Voice] Using Deepgram transcription for email: "${deepgramResult}" (Twilio had: "${twilioResult}")`);
       speech = deepgramResult;
       log({ path: 'deepgram_email_used', deepgram: deepgramResult, twilio: twilioResult });
     } else if (twilioLooksLikeEmail) {
-      // Fall back to Twilio if Deepgram doesn't look like email
-      console.log(`[Voice] Deepgram not email-like, using Twilio: "${twilioResult}"`);
+      // Fall back to Twilio if Deepgram doesn't look like email or has TTS echo
+      console.log(`[Voice] Deepgram not email-like or has TTS echo, using Twilio: "${twilioResult}"`);
       speech = twilioResult;
     } else {
       console.log(`[Voice] Neither looks like email, using Twilio: "${twilioResult}" (Deepgram: "${deepgramResult}")`);
