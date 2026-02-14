@@ -1040,10 +1040,16 @@ function getCPAFastResponse(speech, session) {
 
     if (lastNameMatch) {
       // Check that none of the words are common non-name words
-      const words = lastNameMatch[1].split(/\s+/);
+      let words = lastNameMatch[1].split(/\s+/);
       const isValid = !words.some(w => notNames.includes(w.toLowerCase()));
 
       if (isValid) {
+        // DUPLICATE DETECTION: "Khan Khan" -> "Khan" (user repeated the name)
+        if (words.length === 2 && words[0].toLowerCase() === words[1].toLowerCase()) {
+          console.log(`[CPA Fast] APPT FLOW - ignoring duplicate last name "${words[0]}"`);
+          words = [words[0]];
+        }
+
         // Capitalize each word in the last name
         const lastName = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
         // Got last name - ask for phone next
@@ -2668,9 +2674,15 @@ function getCPAFastResponse(speech, session) {
     const lastNameMatch = strippedLower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})?)$/i);
 
     if (lastNameMatch) {
-      const words = lastNameMatch[1].split(/\s+/);
+      let words = lastNameMatch[1].split(/\s+/);
       // Filter out common filler words
-      const cleanWords = words.filter(w => !notNames.includes(w.toLowerCase()));
+      let cleanWords = words.filter(w => !notNames.includes(w.toLowerCase()));
+
+      // DUPLICATE DETECTION: "Khan Khan" -> "Khan" (user repeated the name)
+      if (cleanWords.length === 2 && cleanWords[0].toLowerCase() === cleanWords[1].toLowerCase()) {
+        console.log(`[CPA Fast] MESSAGE FLOW - ignoring duplicate last name "${cleanWords[0]}"`);
+        cleanWords = [cleanWords[0]];
+      }
 
       if (cleanWords.length > 0 && cleanWords.length <= 2) {
         const lastName = cleanWords.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
