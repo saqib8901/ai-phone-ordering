@@ -607,6 +607,33 @@ function getCPAFastResponse(speech, session) {
           lastName = null;
         }
 
+        // FIX: Fuzzy duplicate detection - when user says name then spells it, STT may transcribe
+        // the spelling as a similar-sounding word: "Sakib S-A-K-I-B" -> "sakib shakib"
+        // Check if lastName sounds like a spelled version of firstName
+        if (lastName) {
+          const f = firstName.toLowerCase();
+          const l = lastName.toLowerCase();
+          const lenDiff = Math.abs(f.length - l.length);
+          const startsWithSame = f.substring(0, 2) === l.substring(0, 2);
+          const firstLettersSame = f[0] === l[0];
+          const shortestLen = Math.min(f.length, l.length);
+
+          // Count matching characters
+          let matchCount = 0;
+          for (let i = 0; i < shortestLen; i++) {
+            if (f[i] === l[i]) matchCount++;
+          }
+          const matchRatio = matchCount / shortestLen;
+
+          // If names are very similar (same start, similar length, high match ratio) - likely spelling
+          const isFuzzyDuplicate = firstLettersSame && lenDiff <= 2 && (startsWithSame || matchRatio >= 0.6);
+
+          if (isFuzzyDuplicate) {
+            console.log(`[CPA Fast] Fuzzy duplicate detected: "${firstName}" ≈ "${lastName}" - likely user spelled name`);
+            lastName = null;
+          }
+        }
+
         return { firstName, lastName };
       }
     }
@@ -633,6 +660,26 @@ function getCPAFastResponse(speech, session) {
         // Check if last name is a common word
         if (lastName && notNames.includes(explicitNameMatch[2].toLowerCase())) {
           lastName = null;
+        }
+
+        // Fuzzy duplicate detection - "Sakib Shakib" when user says then spells name
+        if (lastName) {
+          const f = firstName.toLowerCase();
+          const l = lastName.toLowerCase();
+          const lenDiff = Math.abs(f.length - l.length);
+          const firstLettersSame = f[0] === l[0];
+          const startsWithSame = f.substring(0, 2) === l.substring(0, 2);
+          const shortestLen = Math.min(f.length, l.length);
+          let matchCount = 0;
+          for (let i = 0; i < shortestLen; i++) {
+            if (f[i] === l[i]) matchCount++;
+          }
+          const matchRatio = matchCount / shortestLen;
+          const isFuzzyDuplicate = firstLettersSame && lenDiff <= 2 && (startsWithSame || matchRatio >= 0.6);
+          if (isFuzzyDuplicate || f === l) {
+            console.log(`[CPA Fast] Proactive: Fuzzy duplicate "${firstName}" ≈ "${lastName}" - using just first name`);
+            lastName = null;
+          }
         }
 
         // Check if this also contains appointment intent
