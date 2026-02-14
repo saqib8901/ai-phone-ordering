@@ -389,22 +389,45 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   }
 
   // Check for Deepgram transcription (for email collection)
-  // If Deepgram is active and has a result, use it over Twilio's STT
+  // If Deepgram is active and has a result, compare with Twilio's STT
   if (session.deepgramStreamActive && session.deepgramEmailTranscript) {
     const deepgramResult = session.deepgramEmailTranscript;
     const twilioResult = speech;
 
-    // Use Deepgram's transcription for email - it's more accurate for spelled words
-    // Only if this looks like email input (contains @ or "at" or spelled letters)
-    const looksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[a-z]\s+[a-z]/i.test(deepgramResult);
+    // Helper: Count spaced single letters (important for spelled emails)
+    // "S a e d, e e, n s t e r" has more spaced letters than "S a e d eenster"
+    const countSpacedLetters = (text) => {
+      if (!text) return 0;
+      // Match patterns like "a ", " b", "a, ", ", b" - single letters with space/comma
+      const matches = text.match(/\b[a-zA-Z]\b/g) || [];
+      return matches.length;
+    };
 
-    if (looksLikeEmail && deepgramResult.length >= 5) {
+    const deepgramSpaced = countSpacedLetters(deepgramResult);
+    const twilioSpaced = countSpacedLetters(twilioResult);
+
+    // Check if either looks like email input
+    const deepgramLooksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[a-z]\s+[a-z]/i.test(deepgramResult);
+    const twilioLooksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[,.\s]+[a-z]\s+[,.\s]+[a-z]/i.test(twilioResult);
+
+    // SMART SELECTION: For spelled emails, prefer the transcript with MORE spaced letters
+    // This catches cases where Deepgram collapses letters: "eenster" vs "e e n s t e r"
+    if (twilioLooksLikeEmail && twilioSpaced > deepgramSpaced + 2) {
+      // Twilio has significantly more spaced letters - use it
+      console.log(`[Voice] Using Twilio (more spaced letters: ${twilioSpaced} vs ${deepgramSpaced}): "${twilioResult}"`);
+      speech = twilioResult;
+      log({ path: 'twilio_email_preferred', twilio: twilioResult, deepgram: deepgramResult, twilioSpaced, deepgramSpaced });
+    } else if (deepgramLooksLikeEmail && deepgramResult.length >= 5) {
+      // Deepgram looks good, use it
       console.log(`[Voice] Using Deepgram transcription for email: "${deepgramResult}" (Twilio had: "${twilioResult}")`);
       speech = deepgramResult;
-      // Log event for debugging (metrics tracking)
       log({ path: 'deepgram_email_used', deepgram: deepgramResult, twilio: twilioResult });
+    } else if (twilioLooksLikeEmail) {
+      // Fall back to Twilio if Deepgram doesn't look like email
+      console.log(`[Voice] Deepgram not email-like, using Twilio: "${twilioResult}"`);
+      speech = twilioResult;
     } else {
-      console.log(`[Voice] Deepgram result not email-like, using Twilio: "${twilioResult}" (Deepgram: "${deepgramResult}")`);
+      console.log(`[Voice] Neither looks like email, using Twilio: "${twilioResult}" (Deepgram: "${deepgramResult}")`);
     }
 
     // Clear the Deepgram transcript after use and reset buffer for next turn
