@@ -28,9 +28,15 @@ function normalizeEmail(rawEmail) {
 
   let normalized = rawEmail.toLowerCase().trim();
 
-  // STEP -1: Strip leading TTS echo letters BEFORE pre-extraction
+  // STEP -1: Strip leading TTS artifacts BEFORE pre-extraction
   // "i i faeedins.ter@gmail.com. i" -> "faeedins.ter@gmail.com. i"
-  // Common TTS echo: single vowels at start from words like "email", "address"
+  // "it's s a e e d" -> "s a e e d" (user started with "it's" before spelling)
+  // "e it's s a" -> "s a" (TTS echo + it's)
+
+  // Strip "it's" or "its" at start (common when user starts spelling)
+  normalized = normalized.replace(/^(e\s+)?it'?s\s+/i, '');
+
+  // Strip leading TTS echo letters (single vowels from "email", "address")
   // Pattern: 1-3 single letters separated by spaces at the very start
   const leadingEchoMatch = normalized.match(/^((?:[aeiou]\s+){1,3})([a-z0-9])/i);
   if (leadingEchoMatch) {
@@ -67,16 +73,27 @@ function normalizeEmail(rawEmail) {
       // This happens when spelled letters get concatenated with the actual email
       const dotParts = username.split('.');
       if (dotParts.length === 2) {
-        const [part1, part2] = dotParts;
-        // If part2 looks like a subset of part1 (common in STT duplicates), use part2
-        if (part1.includes(part2.substring(0, Math.min(5, part2.length)))) {
-          console.log(`[CPA Flow] Detected duplicate pattern "${username}" -> using "${part2}"`);
-          username = part2;
+        let [part1, part2] = dotParts;
+
+        // Strip leading single vowel from part2 (TTS echo like "e" from "email")
+        // "saeedinsteri.esaeedinster" -> part2 "esaeedinster" -> "saeedinster"
+        const part2Clean = part2.replace(/^[aeiou](?=[a-z]{3,})/i, '');
+
+        // If part2 (cleaned) looks like a subset of part1 (common in STT duplicates), use part2
+        if (part1.includes(part2Clean.substring(0, Math.min(5, part2Clean.length)))) {
+          console.log(`[CPA Flow] Detected duplicate pattern "${username}" -> using "${part2Clean}"`);
+          username = part2Clean;
         }
-        // If parts are similar length and first few chars match, use the cleaner one (no trailing letters)
-        else if (Math.abs(part1.length - part2.length) <= 2 && part1.substring(0, 3) === part2.substring(0, 3)) {
-          console.log(`[CPA Flow] Detected similar parts "${username}" -> using "${part2}"`);
-          username = part2;
+        // If parts are similar length and first few chars match, use the cleaner one
+        else if (Math.abs(part1.length - part2Clean.length) <= 3 && part1.substring(0, 3) === part2Clean.substring(0, 3)) {
+          console.log(`[CPA Flow] Detected similar parts "${username}" -> using "${part2Clean}"`);
+          username = part2Clean;
+        }
+        // Check if part1 without trailing letters matches part2 (spelled letters + email)
+        // "saeedinsteri" vs "saeedinster" - part1 has extra trailing letter
+        else if (part1.length > part2Clean.length && part1.startsWith(part2Clean.substring(0, 4))) {
+          console.log(`[CPA Flow] Detected trailing letter pattern "${username}" -> using "${part2Clean}"`);
+          username = part2Clean;
         }
       }
 

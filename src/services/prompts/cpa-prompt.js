@@ -498,7 +498,7 @@ function getCPAFastResponse(speech, session) {
     // PATTERN 1: Short name + spaced letters (just the name being spelled out)
     // "green g r e n" → "green", "shams s h a m s" → "shams"
     // This MUST be checked FIRST because the complex regex below fails for short inputs
-    const shortMatch = text.match(/^([a-z]{2,})[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s]*$/i);
+    const shortMatch = text.match(/^([a-z]{2,})[,.\s]+([a-z](?:[.\s,]+[a-z])+)[.\s?]*$/i);
     if (shortMatch) {
       const nameWord = shortMatch[1];           // "green"
       const lettersPart = shortMatch[2];        // "g r e n"
@@ -519,6 +519,16 @@ function getCPAFastResponse(speech, session) {
       if (similarEnough) {
         console.log(`[CPA Fast] Detected fuzzy short name spelling: "${nameWord}" ~= "${letters}" - removing spelling`);
         return nameWord;  // Return just the name
+      }
+
+      // SPELLING PRIORITY: If spelled letters form a valid name (3-8 chars) but don't match
+      // the spoken word, trust the spelling! STT often mishears the spoken name.
+      // "Roy. T. R, o y" → nameWord="Roy", letters="troy" → use "Troy" (spelled version)
+      if (letters.length >= 3 && letters.length <= 10 && /^[a-z]+$/.test(letters)) {
+        // Capitalize first letter
+        const spelledName = letters.charAt(0).toUpperCase() + letters.slice(1);
+        console.log(`[CPA Fast] STT mismatch - using spelled name: "${nameWord}" ≠ "${letters}" → "${spelledName}"`);
+        return spelledName;  // Return the SPELLED name, not the STT-heard name
       }
     }
 
@@ -2634,15 +2644,36 @@ function getCPAFastResponse(speech, session) {
     const strippedLower = stripNameSpelling(lower);
     console.log(`[CPA Fast] MESSAGE FLOW last name - original: "${lower}", after strip: "${strippedLower}"`);
 
-    const lastNameMatch = strippedLower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})*)$/i);
-    const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please'];
+    const notNames = ['yes', 'no', 'hi', 'hello', 'sure', 'okay', 'yeah', 'ok', 'thanks', 'thank', 'please', 'my', 'is', 'it', 'its', 'name', 'last'];
+
+    // PRIORITY 1: Extract last name from "my last name is X" or "it's X" patterns
+    // "my last name is troy" -> "troy"
+    // "it's shams" -> "shams"
+    const explicitLastName = strippedLower.match(/(?:my\s+)?(?:last\s+)?name\s+is\s+([a-z]+)/i) ||
+                             strippedLower.match(/^it'?s\s+([a-z]+)$/i);
+    if (explicitLastName) {
+      const lastName = explicitLastName[1].charAt(0).toUpperCase() + explicitLastName[1].slice(1).toLowerCase();
+      if (!notNames.includes(lastName.toLowerCase())) {
+        console.log(`[CPA Fast] MESSAGE FLOW - extracted last name from phrase: "${lastName}"`);
+        return {
+          reply: `Great, ${messageData.first_name} ${lastName}. What's the best phone number to reach you?`,
+          mode: "message",
+          intent: "message",
+          collected_data: { last_name: lastName }
+        };
+      }
+    }
+
+    // PRIORITY 2: Simple name match - just the name itself
+    const lastNameMatch = strippedLower.match(/^([a-z]{2,}(?:\s+[a-z]{2,})?)$/i);
 
     if (lastNameMatch) {
       const words = lastNameMatch[1].split(/\s+/);
-      const isValid = !words.some(w => notNames.includes(w.toLowerCase()));
+      // Filter out common filler words
+      const cleanWords = words.filter(w => !notNames.includes(w.toLowerCase()));
 
-      if (isValid) {
-        const lastName = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+      if (cleanWords.length > 0 && cleanWords.length <= 2) {
+        const lastName = cleanWords.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
         return {
           reply: `Great, ${messageData.first_name} ${lastName}. What's the best phone number to reach you?`,
           mode: "message",
