@@ -43,27 +43,49 @@ function normalizeEmail(rawEmail) {
   normalized = normalized.replace(/[.\s]+[aeiou]$/i, '');
 
   // STEP 0: Try to extract a valid email pattern (after TTS echo cleanup)
-  // This handles cases like "faeedins.ter@gmail.com" mixed with other text
-  const preExtractEmail = normalized.match(/([a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
-  if (preExtractEmail) {
-    let extracted = preExtractEmail[1].toLowerCase();
-    // Clean up username: remove periods that shouldn't be there (STT artifacts)
-    // "s.aqibshams8@gmail.com" -> "saqibshams8@gmail.com"
-    // But preserve intentional periods like "john.doe@gmail.com"
+  // PRIORITY 1: Look for a clean email WITHOUT dots in username first
+  // This avoids matching "saeedinstere.saeedinster@gmail.com" when "saeedinster@gmail.com" exists
+  const cleanEmailMatch = normalized.match(/\b([a-zA-Z0-9][a-zA-Z0-9_-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})\b/i);
+  if (cleanEmailMatch) {
+    const extracted = cleanEmailMatch[1].toLowerCase();
+    console.log(`[CPA Flow] Pre-extracted clean email: "${rawEmail}" -> "${extracted}"`);
+    return extracted;
+  }
+
+  // PRIORITY 2: Look for email with dots (like john.doe@gmail.com)
+  const dottedEmailMatch = normalized.match(/([a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
+  if (dottedEmailMatch) {
+    let extracted = dottedEmailMatch[1].toLowerCase();
     const atIdx = extracted.indexOf('@');
     if (atIdx > 0) {
       let username = extracted.substring(0, atIdx);
       const domain = extracted.substring(atIdx);
+
+      // Check for duplicate pattern: "saeedinstere.saeedinster" -> just use second part
+      // This happens when spelled letters get concatenated with the actual email
+      const dotParts = username.split('.');
+      if (dotParts.length === 2) {
+        const [part1, part2] = dotParts;
+        // If part2 looks like a subset of part1 (common in STT duplicates), use part2
+        if (part1.includes(part2.substring(0, Math.min(5, part2.length)))) {
+          console.log(`[CPA Flow] Detected duplicate pattern "${username}" -> using "${part2}"`);
+          username = part2;
+        }
+        // If parts are similar length and first few chars match, use the cleaner one (no trailing letters)
+        else if (Math.abs(part1.length - part2.length) <= 2 && part1.substring(0, 3) === part2.substring(0, 3)) {
+          console.log(`[CPA Flow] Detected similar parts "${username}" -> using "${part2}"`);
+          username = part2;
+        }
+      }
+
       // Remove leading/trailing periods from username
       username = username.replace(/^\.+|\.+$/g, '');
       // Remove periods that follow a single letter at the start (STT artifact)
-      // "s.aqib" -> "saqib" but "john.doe" stays "john.doe"
       username = username.replace(/^([a-z])\.(?=[a-z]{2,})/i, '$1');
       extracted = username + domain;
     }
-    // Validate it looks reasonable (has @ and domain)
     if (extracted.includes('@') && extracted.includes('.')) {
-      console.log(`[CPA Flow] Pre-extracted valid email: "${rawEmail}" -> "${extracted}"`);
+      console.log(`[CPA Flow] Pre-extracted dotted email: "${rawEmail}" -> "${extracted}"`);
       return extracted;
     }
   }
