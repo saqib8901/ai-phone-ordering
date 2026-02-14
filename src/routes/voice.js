@@ -410,15 +410,23 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     const deepgramLooksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[a-z]\s+[a-z]/i.test(deepgramResult);
     const twilioLooksLikeEmail = /\bat\b|@|gmail|yahoo|outlook|hotmail|[a-z]\s+[,.\s]+[a-z]\s+[,.\s]+[a-z]/i.test(twilioResult);
 
-    // SMART SELECTION: For spelled emails, prefer the transcript with MORE spaced letters
-    // This catches cases where Deepgram collapses letters: "eenster" vs "e e n s t e r"
-    if (twilioLooksLikeEmail && twilioSpaced > deepgramSpaced + 2) {
-      // Twilio has significantly more spaced letters - use it
+    // PRIORITY CHECK: Does Deepgram have a CLEAN email (xxx@domain.com)?
+    // If yes, ALWAYS prefer Deepgram - it correctly recognized the full email
+    // "Saeedinster@gmail.com" is better than "E, e d, i n s t e r" (missing letters)
+    const deepgramHasCleanEmail = /[a-z0-9]{3,}@[a-z]+\.[a-z]{2,}/i.test(deepgramResult);
+
+    if (deepgramHasCleanEmail) {
+      // Deepgram has a clean email pattern - use it (most reliable)
+      console.log(`[Voice] Using Deepgram (has clean email): "${deepgramResult}" (Twilio had: "${twilioResult}")`);
+      speech = deepgramResult;
+      log({ path: 'deepgram_clean_email', deepgram: deepgramResult, twilio: twilioResult });
+    } else if (twilioLooksLikeEmail && twilioSpaced > deepgramSpaced + 2) {
+      // Twilio has significantly more spaced letters AND Deepgram doesn't have clean email
       console.log(`[Voice] Using Twilio (more spaced letters: ${twilioSpaced} vs ${deepgramSpaced}): "${twilioResult}"`);
       speech = twilioResult;
       log({ path: 'twilio_email_preferred', twilio: twilioResult, deepgram: deepgramResult, twilioSpaced, deepgramSpaced });
     } else if (deepgramLooksLikeEmail && deepgramResult.length >= 5) {
-      // Deepgram looks good, use it
+      // Deepgram looks like email input, use it
       console.log(`[Voice] Using Deepgram transcription for email: "${deepgramResult}" (Twilio had: "${twilioResult}")`);
       speech = deepgramResult;
       log({ path: 'deepgram_email_used', deepgram: deepgramResult, twilio: twilioResult });
