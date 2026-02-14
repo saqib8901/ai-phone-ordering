@@ -28,9 +28,22 @@ function normalizeEmail(rawEmail) {
 
   let normalized = rawEmail.toLowerCase().trim();
 
-  // STEP -1: Try to extract a valid email FIRST (before any normalization)
-  // This handles cases like "e saqidshams8@gmail.com. e" where TTS echo adds stray letters
-  // The valid email pattern with @ and domain should be extracted before spaces are removed
+  // STEP -1: Strip leading TTS echo letters BEFORE pre-extraction
+  // "i i faeedins.ter@gmail.com. i" -> "faeedins.ter@gmail.com. i"
+  // Common TTS echo: single vowels at start from words like "email", "address"
+  // Pattern: 1-3 single letters separated by spaces at the very start
+  const leadingEchoMatch = normalized.match(/^((?:[aeiou]\s+){1,3})([a-z0-9])/i);
+  if (leadingEchoMatch) {
+    const echoLetters = leadingEchoMatch[1].trim();
+    normalized = normalized.substring(leadingEchoMatch[1].length);
+    console.log(`[CPA Flow] Stripped leading TTS echo "${echoLetters}" from email input`);
+  }
+
+  // Also strip trailing TTS echo: ". i" or ". e" at end
+  normalized = normalized.replace(/[.\s]+[aeiou]$/i, '');
+
+  // STEP 0: Try to extract a valid email pattern (after TTS echo cleanup)
+  // This handles cases like "faeedins.ter@gmail.com" mixed with other text
   const preExtractEmail = normalized.match(/([a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})/i);
   if (preExtractEmail) {
     let extracted = preExtractEmail[1].toLowerCase();

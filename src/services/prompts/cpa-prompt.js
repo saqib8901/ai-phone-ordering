@@ -1109,6 +1109,30 @@ function getCPAFastResponse(speech, session) {
 
   // We have first and last name but need phone (SKIP if in message flow)
   if (!isMessageFlowActive && step === 'collect_info' && collectedData.first_name && collectedData.last_name && !collectedData.phone) {
+    // CORRECTION DETECTION: User says "No, last name is X" to fix their last name
+    const lastNameCorrectionMatch = lower.match(/^(?:no+[,.\s]*)+(?:my\s+)?last\s*name\s*(?:is|was)?\s+(.+)/i);
+    if (lastNameCorrectionMatch) {
+      let newLastName = lastNameCorrectionMatch[1].trim();
+      // Strip any name spelling
+      newLastName = stripNameSpelling(newLastName);
+      // Clean up punctuation
+      newLastName = newLastName.replace(/[.,!?]+$/, '').trim();
+      // Extract just the name words
+      const nameWords = newLastName.match(/^([a-z]+(?:\s+[a-z]+)?)/i);
+      if (nameWords) {
+        const lastName = nameWords[1].split(/\s+/).map(w =>
+          w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()
+        ).join(' ');
+        console.log(`[CPA Fast] APPT FLOW - last name correction detected: "${lower}" -> "${lastName}"`);
+        return {
+          reply: `Got it, ${collectedData.first_name} ${lastName}. What's the best phone number to reach you?`,
+          mode: "general",
+          intent: "appointment",
+          collected_data: { last_name: lastName }
+        };
+      }
+    }
+
     // Extract phone number from speech
     // Handle "this one" / "this number" - caller's number (handled in voice.js)
     // Handle digits spoken naturally
@@ -2604,6 +2628,31 @@ function getCPAFastResponse(speech, session) {
 
   // MESSAGE FLOW: Collect phone number
   if (isInMessageFlow && messageData.last_name && !messageData.phone) {
+    // CORRECTION DETECTION: User says "No, last name is X" to fix their last name
+    // Pattern: starts with "no" + "last name is" + name
+    const lastNameCorrectionMatch = lower.match(/^(?:no+[,.\s]*)+(?:my\s+)?last\s*name\s*(?:is|was)?\s+(.+)/i);
+    if (lastNameCorrectionMatch) {
+      let newLastName = lastNameCorrectionMatch[1].trim();
+      // Strip any name spelling: "Haq h a q" -> "Haq"
+      newLastName = stripNameSpelling(newLastName);
+      // Clean up punctuation
+      newLastName = newLastName.replace(/[.,!?]+$/, '').trim();
+      // Extract just the name words (in case there's extra text)
+      const nameWords = newLastName.match(/^([a-z]+(?:\s+[a-z]+)?)/i);
+      if (nameWords) {
+        const lastName = nameWords[1].split(/\s+/).map(w =>
+          w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()
+        ).join(' ');
+        console.log(`[CPA Fast] MESSAGE FLOW - last name correction detected: "${lower}" -> "${lastName}"`);
+        return {
+          reply: `Got it, ${messageData.first_name} ${lastName}. What's the best phone number to reach you?`,
+          mode: "message",
+          intent: "message",
+          collected_data: { last_name: lastName }
+        };
+      }
+    }
+
     // Extract phone number
     const digitsOnly = lower.replace(/[^0-9]/g, '');
 
@@ -2672,34 +2721,32 @@ function getCPAFastResponse(speech, session) {
     // AND regular emails ("saqib@gmail.com"). The direct regex was incorrectly
     // matching partial emails like "8@gmail.com" from "a q i b s h a m s 8@gmail.com"
     if (transcriptToUse.includes('at') || transcriptToUse.includes('@') || /\b(dot|period|gmail|yahoo|outlook|hotmail|icloud)\b/i.test(transcriptToUse)) {
-      // Strip leading TTS echo/misrecognition - up to 2 single letters at start
+      // Strip leading TTS echo/misrecognition - ONLY vowels at start
       // "e o S a q I b shams8@gmail.com" -> "S a q I b shams8@gmail.com"
-      // The "e o" comes from: AI saying "email" bleeding over, OR Deepgram mishearing first letters
-      // Must handle mixed case (Deepgram preserves case)
+      // "i i faeedins.ter@gmail.com" -> "faeedins.ter@gmail.com"
+      // The "e o" comes from: AI saying "email" bleeding over, OR Deepgram mishearing
+      // CRITICAL: Only strip VOWELS (a,e,i,o,u) - consonants are likely part of the email!
+      // "s a e e d" should NOT have "s" stripped - it's the first letter of the username
       let collapsed = transcriptToUse;
       let strippedLetters = [];
 
-      // Strip up to 2 leading single letters (common pattern: "e", "e o", "i o", etc.)
-      // Safety: only strip if remaining string has 4+ letter groups (enough for username)
-      for (let i = 0; i < 2; i++) {
-        const echoMatch = collapsed.match(/^([a-zA-Z])\s+([a-zA-Z])/);
+      // Strip up to 3 leading VOWELS only (common TTS echo: "e", "i", "o", "a")
+      // Examples: "e saqib@gmail.com" -> "saqib@gmail.com"
+      //           "i i test@gmail.com" -> "test@gmail.com"
+      // But: "s a e e d@gmail.com" keeps "s" (consonant = part of email)
+      for (let i = 0; i < 3; i++) {
+        // Only match leading vowels followed by space
+        const echoMatch = collapsed.match(/^([aeiouAEIOU])\s+/);
         if (echoMatch) {
-          const remaining = collapsed.substring(2);
-          // Count remaining spaced letters/digits before @ or end
-          const letterGroups = remaining.split(/\s+/).filter(g => /^[a-zA-Z0-9]$/.test(g) || g.includes('@'));
-          if (letterGroups.length >= 4) {
-            strippedLetters.push(echoMatch[1]);
-            collapsed = remaining;
-          } else {
-            break; // Not enough letters left, stop stripping
-          }
+          strippedLetters.push(echoMatch[1]);
+          collapsed = collapsed.substring(echoMatch[0].length);
         } else {
-          break;
+          break; // Not a vowel or no space after, stop stripping
         }
       }
 
       if (strippedLetters.length > 0) {
-        console.log(`[CPA Fast] MESSAGE FLOW - stripped leading letters "${strippedLetters.join(' ')}": "${transcriptToUse}" -> "${collapsed}"`);
+        console.log(`[CPA Fast] MESSAGE FLOW - stripped leading TTS echo vowels "${strippedLetters.join(' ')}": "${transcriptToUse}" -> "${collapsed}"`);
       }
 
       // Collapse spaced single letters before normalizing email
