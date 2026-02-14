@@ -45,7 +45,9 @@ function normalizeEmail(rawEmail) {
   // STEP 0: Try to extract a valid email pattern (after TTS echo cleanup)
   // PRIORITY 1: Look for a clean email WITHOUT dots in username first
   // This avoids matching "saeedinstere.saeedinster@gmail.com" when "saeedinster@gmail.com" exists
-  const cleanEmailMatch = normalized.match(/\b([a-zA-Z0-9][a-zA-Z0-9_-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})\b/i);
+  // CRITICAL: Use negative lookbehind (?<![a-zA-Z0-9.]) to prevent matching partial emails
+  // e.g., "saqibshams.8@gmail.com" should NOT match "8@gmail.com"
+  const cleanEmailMatch = normalized.match(/(?<![a-zA-Z0-9.])([a-zA-Z0-9][a-zA-Z0-9_-]*@[a-zA-Z0-9._-]+\.[a-zA-Z]{2,})\b/i);
   if (cleanEmailMatch) {
     const extracted = cleanEmailMatch[1].toLowerCase();
     console.log(`[CPA Flow] Pre-extracted clean email: "${rawEmail}" -> "${extracted}"`);
