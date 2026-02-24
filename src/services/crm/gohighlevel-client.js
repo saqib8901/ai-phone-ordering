@@ -502,7 +502,7 @@ class GoHighLevelClient extends BaseCRMClient {
         contactId: contact.contactId || contact.id,
         startTime: startTime,
         endTime: endTimeStr,
-        title: serviceType,
+        title: `${contact.firstName || ''} ${contact.lastName || ''}`.trim() + ' - AI Call',
         appointmentStatus: 'confirmed',
         address: '', // Optional
         notes: notesContent,
