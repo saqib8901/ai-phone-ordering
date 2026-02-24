@@ -106,6 +106,16 @@ try {
   // Don't exit - config update only
 }
 
+// Run partner system migration
+try {
+  const partnerMigration = require('./src/lib/migrations/010_partner_system');
+  partnerMigration.run();
+  console.log('[Server] Partner system migration completed successfully');
+} catch (err) {
+  console.error('[Server] Partner system migration error:', err);
+  // Don't exit - partner system is optional feature
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
@@ -144,7 +154,8 @@ const corsOptions = {
       'http://localhost:5173',  // Lovable local dev
       'http://localhost:3000',  // Local testing
       'http://127.0.0.1:5173',
-      'http://127.0.0.1:3000'
+      'http://127.0.0.1:3000',
+      process.env.PARTNER_DASHBOARD_URL || 'http://localhost:5174'  // Partner dashboard
     ];
 
     // FIXED: Use strict equality check instead of .includes() to prevent attacks like:
@@ -265,6 +276,12 @@ app.use('/api/auth', twilioRateLimiter, authRoutes); // Protect auth endpoints f
 app.use('/api/tenants', tenantsRoutes);
 app.use('/api/appointments', require('./src/routes/appointments'));
 app.use('/api/setup', setupRoutes);
+
+// Partner dashboard routes
+const partnerAuthRoutes = require('./src/routes/partner-auth');
+const partnerApiRoutes = require('./src/routes/partner-api');
+app.use('/api/partner/auth', twilioRateLimiter, partnerAuthRoutes);
+app.use('/api/partner', partnerApiRoutes);
 
 // Multi-tenant platform routes (Phase 2)
 const phoneRequestsRoutes = require('./src/routes/phone-requests');
