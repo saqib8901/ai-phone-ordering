@@ -1964,11 +1964,11 @@ function getCPAFastResponse(speech, session) {
       };
     }
 
-    // "Talk to someone" / "speak to a person" - redirect to message or appointment
-    if (/\b(talk|speak|chat)\s*(to|with)\s*(a|someone|somebody|a\s*person|an?\s*agent|a\s*human|a\s*representative|staff|accountant)\b/i.test(lower) ||
-        /\b(real\s*person|human\s*being|live\s*agent)\b/i.test(lower) ||
-        /\b(can\s*i\s*speak|can\s*i\s*talk|is\s*anyone\s*available|is\s*anybody\s*there)\b/i.test(lower)) {
-      console.log(`[CPA Fast] User wants to talk to someone - offering message or appointment`);
+    // "Talk to someone" / "speak to a person" - escalation is handled by detectManualEscalation() in voice.js
+    // This runs BEFORE getCPAFastResponse(), so these phrases will be escalated automatically.
+    // Only catch phrases that slip through escalation and offer message/appointment as fallback.
+    if (/\b(is\s*anyone\s*available|is\s*anybody\s*there)\b/i.test(lower)) {
+      console.log(`[CPA Fast] User asking if anyone is available - offering message or appointment`);
       return {
         reply: "No one is available currently. Our office hours are Monday through Friday, 10 AM to 6 PM. Would you like to leave a message or make an appointment?",
         mode: "general",

@@ -168,7 +168,15 @@ function detectManualEscalation(userInput) {
 
   const escalationKeywords = [
     'talk to a person',
+    'talk to someone',
+    'talk to a human',
+    'talk to the people',
     'speak to someone',
+    'speak to a person',
+    'speak to a human',
+    'speak to the people',
+    'need to talk',
+    'need to speak',
     'human',
     'representative',
     'agent',
@@ -179,7 +187,20 @@ function detectManualEscalation(userInput) {
   ];
 
   const lowerInput = userInput.toLowerCase();
-  return escalationKeywords.some(keyword => lowerInput.includes(keyword));
+
+  // Check standard escalation keywords
+  if (escalationKeywords.some(keyword => lowerInput.includes(keyword))) {
+    return true;
+  }
+
+  // STT commonly mishears "human" as "hud", "heart", "hood", "hub"
+  // Also catch "talk to the [the] people/staff" with possible STT stutter
+  if (/\b(speak|talk)\s+to\s+a\s+(hud|heart|hood|hub)\b/i.test(lowerInput) ||
+      /\b(speak|talk)\s+to\s+(the\s+)+/i.test(lowerInput)) {
+    return true;
+  }
+
+  return false;
 }
 
 module.exports = {
