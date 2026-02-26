@@ -233,6 +233,14 @@ router.get('/stats/summary', requireAuth, (req, res) => {
       ? (completedCalls.length / allCalls.length) * 100
       : 0;
 
+    // Calculate revenue from extracted orders
+    let totalRevenue = 0;
+    allCalls.forEach(c => {
+      if (c.extractedOrder && c.extractedOrder.items) {
+        totalRevenue += c.extractedOrder.items.reduce((sum, item) => sum + ((item.price || 0) * (item.quantity || 1)), 0) / 100;
+      }
+    });
+
     res.json({
       success: true,
       stats: {
@@ -244,7 +252,8 @@ router.get('/stats/summary', requireAuth, (req, res) => {
         lowConfidenceCalls: lowConfidenceCalls.length,
         avgConfidence: avgConfidence.toFixed(2),
         avgDuration: Math.floor(avgDuration),
-        successRate: successRate.toFixed(1)
+        successRate: successRate.toFixed(1),
+        totalRevenue: totalRevenue.toFixed(2)
       }
     });
   } catch (error) {

@@ -254,7 +254,7 @@ const stmts = {
     LEFT JOIN users u ON a.user_id = u.id
     WHERE a.tenant_id = ?
     ORDER BY a.created_at DESC
-    LIMIT 100
+    LIMIT 500
   `),
 
   getAllActivity: db.prepare(`
@@ -263,7 +263,7 @@ const stmts = {
     LEFT JOIN users u ON a.user_id = u.id
     LEFT JOIN tenants t ON a.tenant_id = t.id
     ORDER BY a.created_at DESC
-    LIMIT 100
+    LIMIT 500
   `)
 };
 
@@ -770,7 +770,7 @@ module.exports = {
       SELECT * FROM call_logs
       WHERE tenant_id = ?
       ORDER BY created_at DESC
-      LIMIT 100
+      LIMIT 1000
     `);
     return stmt.all(tenantId);
   },

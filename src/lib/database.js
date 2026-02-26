@@ -219,23 +219,23 @@ const stmts = {
   `),
 
   getAllCallLogs: db.prepare(`
-    SELECT * FROM call_logs ORDER BY created_at DESC LIMIT 100
+    SELECT * FROM call_logs ORDER BY created_at DESC LIMIT 1000
   `),
 
   getCallLogsByStatus: db.prepare(`
-    SELECT * FROM call_logs WHERE final_status = ? ORDER BY created_at DESC LIMIT 50
+    SELECT * FROM call_logs WHERE final_status = ? ORDER BY created_at DESC LIMIT 500
   `),
 
   getCallLogsByConfidence: db.prepare(`
-    SELECT * FROM call_logs WHERE confidence_score < ? ORDER BY created_at DESC LIMIT 50
+    SELECT * FROM call_logs WHERE confidence_score < ? ORDER BY created_at DESC LIMIT 500
   `),
 
   getFailedCallLogs: db.prepare(`
-    SELECT * FROM call_logs WHERE final_status IN ('failed', 'error') ORDER BY created_at DESC LIMIT 50
+    SELECT * FROM call_logs WHERE final_status IN ('failed', 'error') ORDER BY created_at DESC LIMIT 500
   `),
 
   getEscalatedCallLogs: db.prepare(`
-    SELECT * FROM call_logs WHERE escalated = 1 ORDER BY created_at DESC LIMIT 50
+    SELECT * FROM call_logs WHERE escalated = 1 ORDER BY created_at DESC LIMIT 500
   `)
 };
 

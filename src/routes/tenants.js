@@ -294,6 +294,34 @@ router.get('/:id/stats', requireAuth, (req, res) => {
 });
 
 /**
+ * GET /api/tenants/:id/calls
+ * Get call logs for a specific tenant (admin or own tenant)
+ */
+router.get('/:id/calls', requireAuth, (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Admin can view any tenant's calls; business users can only view their own
+    if (req.user.role !== 'admin' && String(req.user.tenantId) !== String(id)) {
+      return res.status(403).json({ success: false, error: 'Access denied' });
+    }
+
+    const calls = dbMulti.getCallLogsByTenant(id);
+    res.json({
+      success: true,
+      count: calls.length,
+      calls
+    });
+  } catch (error) {
+    console.error('Error fetching tenant calls:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+/**
  * GET /api/tenants/:id/settings
  * Get tenant settings
  */

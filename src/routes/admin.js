@@ -40,4 +40,31 @@ router.get('/customers/:phone', requireAuth, (req, res) => {
   res.json({ customer: profile });
 });
 
+/**
+ * GET /admin/activity
+ * Get platform activity logs (admin only)
+ */
+router.get('/activity', requireAdmin, (req, res) => {
+  try {
+    const dbMulti = require('../lib/database-multitenant');
+    const { tenantId } = req.query;
+
+    const logs = tenantId
+      ? dbMulti.getActivityByTenant(tenantId)
+      : dbMulti.getAllActivity();
+
+    res.json({
+      success: true,
+      count: logs.length,
+      logs
+    });
+  } catch (error) {
+    console.error('Error fetching activity logs:', error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
 module.exports = router;
