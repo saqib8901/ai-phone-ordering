@@ -166,41 +166,16 @@ function getEscalationWarning(callSid, session) {
 function detectManualEscalation(userInput) {
   if (!userInput) return false;
 
+  // Only escalate for explicit manager/supervisor requests
+  // All other "speak to someone/agent/human/staff" phrases are handled by
+  // CPA Fast handler which offers "No one is available, leave a message?"
   const escalationKeywords = [
-    'talk to a person',
-    'talk to someone',
-    'talk to a human',
-    'talk to the people',
-    'speak to someone',
-    'speak to a person',
-    'speak to a human',
-    'speak to the people',
-    'need to talk',
-    'need to speak',
-    'human',
-    'representative',
-    'agent',
     'manager',
-    'supervisor',
-    'real person',
-    'actual person'
+    'supervisor'
   ];
 
   const lowerInput = userInput.toLowerCase();
-
-  // Check standard escalation keywords
-  if (escalationKeywords.some(keyword => lowerInput.includes(keyword))) {
-    return true;
-  }
-
-  // STT commonly mishears "human" as "hud", "heart", "hood", "hub"
-  // Also catch "talk to the [the] people/staff" with possible STT stutter
-  if (/\b(speak|talk)\s+to\s+a\s+(hud|heart|hood|hub)\b/i.test(lowerInput) ||
-      /\b(speak|talk)\s+to\s+(the\s+)+/i.test(lowerInput)) {
-    return true;
-  }
-
-  return false;
+  return escalationKeywords.some(keyword => lowerInput.includes(keyword));
 }
 
 module.exports = {
