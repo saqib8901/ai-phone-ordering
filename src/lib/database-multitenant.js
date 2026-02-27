@@ -556,7 +556,14 @@ function getTenantSettings(tenantId) {
  * @param {Object} settings - Settings to update
  */
 function updateTenantSettings(tenantId, settings) {
-  const current = getTenantSettings(tenantId);
+  let current = getTenantSettings(tenantId);
+
+  // Ensure settings row exists before updating (handles tenants created before settings were tracked)
+  if (!current) {
+    createTenantSettings({ tenantId });
+    current = getTenantSettings(tenantId);
+  }
+
   const merged = { ...current, ...settings };
   const now = Date.now();
 
