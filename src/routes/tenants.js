@@ -362,8 +362,23 @@ router.put('/:id/settings', requireAuth, (req, res) => {
     const tenantId = parseInt(id);
     const settings = req.body;
 
+    // Verify ownership: admin can update any, business users only their own
+    if (req.user.role !== 'admin' && String(req.user.tenantId) !== String(tenantId)) {
+      return res.status(403).json({ success: false, error: 'Access denied' });
+    }
+
     // Extract agentTemplateKey if provided (it goes to tenants table, not tenant_settings)
     const { agentTemplateKey, ...tenantSettings } = settings;
+
+    // Validate Twilio credentials if being set
+    if (tenantSettings.use_custom_twilio && tenantSettings.twilio_account_sid) {
+      if (!tenantSettings.twilio_account_sid.startsWith('AC')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid Twilio Account SID format (must start with AC)'
+        });
+      }
+    }
 
     // Update tenant_settings (business hours, GHL, N8N, etc.)
     if (Object.keys(tenantSettings).length > 0) {
@@ -434,7 +449,7 @@ router.put('/:id/phone', requireAuth, (req, res) => {
     });
 
     // Authorization: User must be owner of this tenant OR admin
-    if (req.user.role !== 'admin' && req.user.tenantId !== tenantId) {
+    if (req.user.role !== 'admin' && String(req.user.tenantId) !== String(tenantId)) {
       console.log('[DEBUG] Authorization DENIED - 403 returned');
       return res.status(403).json({
         success: false,
