@@ -649,6 +649,7 @@ function parseCallLog(row) {
     stateHistory: JSON.parse(row.state_history || '[]'),
     escalated: Boolean(row.escalated),
     escalationReason: row.escalation_reason,
+    tenantId: row.tenant_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
