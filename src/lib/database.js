@@ -204,8 +204,8 @@ const stmts = {
 
   // Call log statements
   insertCallLog: db.prepare(`
-    INSERT INTO call_logs (call_sid, customer_phone, duration_seconds, transcript, extracted_order, validation_errors, confidence_score, final_status, stt_confidence, clarification_count, confusion_count, state_history, escalated, escalation_reason, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO call_logs (call_sid, customer_phone, duration_seconds, transcript, extracted_order, validation_errors, confidence_score, final_status, stt_confidence, clarification_count, confusion_count, state_history, escalated, escalation_reason, tenant_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `),
 
   updateCallLog: db.prepare(`
@@ -509,7 +509,8 @@ function saveCallLog({
   confusionCount = 0,
   stateHistory = [],
   escalated = false,
-  escalationReason = null
+  escalationReason = null,
+  tenant_id = 1
 }) {
   const now = Date.now();
   stmts.insertCallLog.run(
@@ -527,6 +528,7 @@ function saveCallLog({
     JSON.stringify(stateHistory),
     escalated ? 1 : 0,
     escalationReason,
+    tenant_id,
     now,
     now
   );
