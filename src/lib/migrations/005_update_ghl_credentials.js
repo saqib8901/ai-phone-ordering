@@ -1,7 +1,8 @@
 /**
- * Migration 005: Update GHL credentials for tenant 8 (AHAD&CO)
+ * Migration 005: Update GHL credentials for AHAD&CO CPA tenant
  *
- * This fixes the "Invalid JWT" error by updating to the correct API key
+ * Rotates the Private Integration Token (expires every ~3 months)
+ * Finds the tenant by CRM provider so it works regardless of tenant ID
  */
 
 const Database = require('better-sqlite3');
@@ -11,31 +12,25 @@ function run() {
   const dbPath = process.env.DATABASE_PATH || path.join(__dirname, '../../../data/customers.db');
   const db = new Database(dbPath);
 
-  console.log('[Migration 005] Updating GHL credentials for tenant 8...');
+  console.log('[Migration 005] Updating GHL API key for AHAD&CO...');
 
   try {
-    // Update the CRM credentials for tenant 8
     const stmt = db.prepare(`
       UPDATE tenant_settings
       SET crm_api_key = ?,
-          crm_location_id = ?,
-          crm_endpoint = ?,
           updated_at = ?
-      WHERE tenant_id = ?
+      WHERE crm_provider = 'gohighlevel'
     `);
 
     const result = stmt.run(
-      'pit-da2697e0-e377-4ea3-b9a4-28a4ff0929e1',  // New API key
-      'xAZ39mbkNqcoFR0MjyCX',                       // Location ID
-      'https://services.leadconnectorhq.com',       // Endpoint
-      Date.now(),
-      8  // Tenant ID for AHAD&CO
+      'pit-8ac7833e-a859-402b-af65-e93364003cdb',  // Rotated March 2026
+      Date.now()
     );
 
     if (result.changes > 0) {
-      console.log('[Migration 005] ✅ GHL credentials updated successfully');
+      console.log(`[Migration 005] ✅ GHL API key updated (${result.changes} tenant(s))`);
     } else {
-      console.log('[Migration 005] ⚠️ No rows updated (tenant 8 may not exist yet)');
+      console.log('[Migration 005] ⚠️ No GHL tenants found to update');
     }
 
     db.close();
