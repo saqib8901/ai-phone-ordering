@@ -116,6 +116,16 @@ try {
   // Don't exit - partner system is optional feature
 }
 
+// Run demo leads migration
+try {
+  const demoLeadsMigration = require('./src/lib/migrations/011_demo_leads');
+  demoLeadsMigration.run();
+  console.log('[Server] Demo leads migration completed successfully');
+} catch (err) {
+  console.error('[Server] Demo leads migration error:', err);
+  // Don't exit - demo leads is optional feature
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
@@ -300,6 +310,10 @@ app.use('/api', crmConfigRoutes);
 // Training API routes (for few-shot learning)
 const trainingRoutes = require('./src/routes/training');
 app.use('/api/training', trainingRoutes);
+
+// Demo routes (public - lead capture and browser calling token)
+const demoRoutes = require('./src/routes/demo');
+app.use('/api', demoRoutes);
 
 // ===== CRITICAL: Global Error Handler =====
 // This MUST be after all routes to catch any unhandled errors
