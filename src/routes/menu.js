@@ -3,8 +3,28 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const db = require('../lib/database');
+const dbMulti = require('../lib/database-multitenant');
+const { requireAuth } = require('../middleware/auth');
 const { validateMenuItem } = require('../lib/menu-validator');
 const menuExtractor = require('../services/menu-extractor');
+
+// Convert DB row (price_cents, available) → API format (price, is_available)
+function formatItem(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    price: row.price_cents / 100,
+    category: row.category,
+    description: row.description || '',
+    is_available: Boolean(row.available),
+    aliases: (() => { try { return JSON.parse(row.aliases || '[]'); } catch { return []; } })(),
+    required_choices: (() => { try { return JSON.parse(row.required_choices || '[]'); } catch { return []; } })(),
+    optional_modifiers: (() => { try { return JSON.parse(row.optional_modifiers || '[]'); } catch { return []; } })(),
+    incompatible_with: (() => { try { return JSON.parse(row.incompatible_with || '[]'); } catch { return []; } })(),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
 
 // Configure multer for file uploads
 const upload = multer({
@@ -22,151 +42,101 @@ const upload = multer({
 });
 
 /**
- * GET /api/menu - Get all menu items
+ * GET /api/menu - Get menu items for the authenticated tenant
  */
-router.get('/', (req, res) => {
+router.get('/', requireAuth, (req, res) => {
   try {
-    const availableOnly = req.query.available === 'true';
-    const items = db.getAllMenuItems(availableOnly);
-
-    res.json({
-      success: true,
-      count: items.length,
-      items
-    });
+    const tenantId = req.user.tenantId;
+    const rawItems = dbMulti.getMenuItems(tenantId);
+    const items = rawItems.map(formatItem);
+    res.json({ success: true, count: items.length, items });
   } catch (err) {
     console.error('Error fetching menu items:', err);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch menu items'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch menu items' });
   }
 });
 
 /**
- * GET /api/menu/:id - Get single menu item
+ * GET /api/menu/:id - Get single menu item (tenant-scoped)
  */
-router.get('/:id', (req, res) => {
+router.get('/:id', requireAuth, (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const item = db.getMenuItem(id);
-
-    if (!item) {
-      return res.status(404).json({
-        success: false,
-        error: 'Menu item not found'
-      });
-    }
-
-    res.json({
-      success: true,
-      item
-    });
+    const raw = dbMulti.getMenuItemForTenant(id, req.user.tenantId);
+    if (!raw) return res.status(404).json({ success: false, error: 'Menu item not found' });
+    res.json({ success: true, item: formatItem(raw) });
   } catch (err) {
     console.error('Error fetching menu item:', err);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to fetch menu item'
-    });
+    res.status(500).json({ success: false, error: 'Failed to fetch menu item' });
   }
 });
 
 /**
- * POST /api/menu - Create new menu item
+ * POST /api/menu - Create new menu item for the authenticated tenant
  */
-router.post('/', express.json(), (req, res) => {
+router.post('/', requireAuth, express.json(), (req, res) => {
   try {
-    const validation = validateMenuItem(req.body);
-
-    if (!validation.valid) {
-      return res.status(400).json({
-        success: false,
-        errors: validation.errors
-      });
+    const { name, description, price, category, is_available } = req.body;
+    if (!name || price === undefined || !category) {
+      return res.status(400).json({ success: false, error: 'name, price, and category are required' });
     }
-
-    const id = db.saveMenuItem(req.body);
-
-    res.status(201).json({
-      success: true,
-      id,
-      item: db.getMenuItem(id)
-    });
+    const dbItem = {
+      name,
+      description: description || '',
+      price_cents: Math.round(parseFloat(price) * 100),
+      category,
+      available: is_available !== undefined ? (is_available ? 1 : 0) : 1,
+    };
+    const id = dbMulti.saveMenuItemForTenant(req.user.tenantId, dbItem);
+    const raw = dbMulti.getMenuItemForTenant(id, req.user.tenantId);
+    res.status(201).json({ success: true, id, item: formatItem(raw) });
   } catch (err) {
     console.error('Error creating menu item:', err);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to create menu item'
-    });
+    res.status(500).json({ success: false, error: 'Failed to create menu item' });
   }
 });
 
 /**
- * PUT /api/menu/:id - Update menu item
+ * PUT /api/menu/:id - Update menu item (tenant-scoped)
  */
-router.put('/:id', express.json(), (req, res) => {
+router.put('/:id', requireAuth, express.json(), (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const existing = db.getMenuItem(id);
+    const tenantId = req.user.tenantId;
+    const existing = dbMulti.getMenuItemForTenant(id, tenantId);
+    if (!existing) return res.status(404).json({ success: false, error: 'Menu item not found' });
 
-    if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'Menu item not found'
-      });
-    }
-
-    const validation = validateMenuItem(req.body);
-
-    if (!validation.valid) {
-      return res.status(400).json({
-        success: false,
-        errors: validation.errors
-      });
-    }
-
-    db.updateMenuItem(id, req.body);
-
-    res.json({
-      success: true,
-      item: db.getMenuItem(id)
-    });
+    const { name, description, price, category, is_available } = req.body;
+    const updated = {
+      name: name !== undefined ? name : existing.name,
+      description: description !== undefined ? description : (existing.description || ''),
+      price_cents: price !== undefined ? Math.round(parseFloat(price) * 100) : existing.price_cents,
+      category: category !== undefined ? category : existing.category,
+      available: is_available !== undefined ? (is_available ? 1 : 0) : existing.available,
+    };
+    dbMulti.updateMenuItemForTenant(id, tenantId, updated);
+    const raw = dbMulti.getMenuItemForTenant(id, tenantId);
+    res.json({ success: true, item: formatItem(raw) });
   } catch (err) {
     console.error('Error updating menu item:', err);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to update menu item'
-    });
+    res.status(500).json({ success: false, error: 'Failed to update menu item' });
   }
 });
 
 /**
- * DELETE /api/menu/:id - Delete menu item
+ * DELETE /api/menu/:id - Delete menu item (tenant-scoped)
  */
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireAuth, (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const existing = db.getMenuItem(id);
-
-    if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'Menu item not found'
-      });
-    }
-
-    db.deleteMenuItem(id);
-
-    res.json({
-      success: true,
-      message: 'Menu item deleted'
-    });
+    const tenantId = req.user.tenantId;
+    const existing = dbMulti.getMenuItemForTenant(id, tenantId);
+    if (!existing) return res.status(404).json({ success: false, error: 'Menu item not found' });
+    dbMulti.deleteMenuItemForTenant(id, tenantId);
+    res.json({ success: true, message: 'Menu item deleted' });
   } catch (err) {
     console.error('Error deleting menu item:', err);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to delete menu item'
-    });
+    res.status(500).json({ success: false, error: 'Failed to delete menu item' });
   }
 });
 

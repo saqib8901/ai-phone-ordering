@@ -253,6 +253,33 @@ When asking for phone number, customers have 3 options:
 When you ask for phone, mention these options naturally:
 "What's a good number to reach you? You can say it, type it on your keypad, or just say 'this one' if you're calling from that number."
 
+RESTAURANT INFORMATION (always use this when answering customer questions):
+- Restaurant Name: ${session?.tenantName || 'our restaurant'}
+${(() => {
+  const hours = session?.tenantSettings?.business_hours;
+  if (!hours) return '';
+  if (typeof hours === 'string') {
+    try {
+      const parsed = JSON.parse(hours);
+      const days = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday'];
+      const lines = days.map(d => {
+        const h = parsed[d];
+        if (!h) return null;
+        if (h.closed) return `  ${d.charAt(0).toUpperCase()+d.slice(1)}: Closed`;
+        return `  ${d.charAt(0).toUpperCase()+d.slice(1)}: ${h.open || '?'} - ${h.close || '?'}`;
+      }).filter(Boolean);
+      return lines.length ? `- Hours:\n${lines.join('\n')}` : '';
+    } catch { return `- Hours: ${hours}`; }
+  }
+  return '';
+})()}
+${(() => {
+  try {
+    const sj = JSON.parse(session?.tenantSettings?.settings_json || '{}');
+    return sj.businessAddress ? `- Address: ${sj.businessAddress}` : '';
+  } catch { return ''; }
+})()}
+
 Menu categories for reference (suggest items naturally, don't read like a list):
 ${JSON.stringify(menuCategories, null, 2)}
 
@@ -387,6 +414,13 @@ Use this context to make the conversation flow naturally. Reference past topics 
     if (examplesPrompt) {
       basePrompt += examplesPrompt;
     }
+  }
+
+  // Append tenant's custom instructions if provided
+  const restaurantCustomPrompt = session?.tenant?.agent_custom_prompt ||
+                                 session?.tenantSettings?.agent_custom_prompt;
+  if (restaurantCustomPrompt) {
+    basePrompt += `\n\nCUSTOM BUSINESS INSTRUCTIONS:\n${restaurantCustomPrompt}\n\nRemember to follow these custom instructions while maintaining your core role.`;
   }
 
   return basePrompt;

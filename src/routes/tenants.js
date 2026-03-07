@@ -367,8 +367,16 @@ router.put('/:id/settings', requireAuth, (req, res) => {
       return res.status(403).json({ success: false, error: 'Access denied' });
     }
 
-    // Extract agentTemplateKey if provided (it goes to tenants table, not tenant_settings)
-    const { agentTemplateKey, ...tenantSettings } = settings;
+    // Extract fields that go to the tenants table (not tenant_settings)
+    const { agentTemplateKey, agentCustomPrompt, businessName, businessAddress, ...tenantSettings } = settings;
+
+    // If businessAddress is provided, store it inside settings_json
+    if (businessAddress !== undefined) {
+      const current = dbMulti.getTenantSettings(tenantId);
+      let existingJson = {};
+      try { existingJson = JSON.parse(current?.settings_json || '{}'); } catch { /* ignore */ }
+      tenantSettings.settings_json = JSON.stringify({ ...existingJson, businessAddress });
+    }
 
     // Validate Twilio credentials if being set
     if (tenantSettings.use_custom_twilio && tenantSettings.twilio_account_sid) {
@@ -380,9 +388,24 @@ router.put('/:id/settings', requireAuth, (req, res) => {
       }
     }
 
-    // Update tenant_settings (business hours, GHL, N8N, etc.)
+    // Update tenant_settings (business hours, address, GHL, N8N, etc.)
     if (Object.keys(tenantSettings).length > 0) {
       dbMulti.updateTenantSettings(tenantId, tenantSettings);
+    }
+
+    // Update business name if provided (goes to tenants table)
+    if (businessName) {
+      const currentTenant = dbMulti.getTenant(tenantId);
+      if (currentTenant) {
+        dbMulti.updateTenant(tenantId, { ...currentTenant, businessName });
+      }
+    }
+
+    // Update agent_custom_prompt if provided (goes to tenants table)
+    if (agentCustomPrompt !== undefined) {
+      const currentTenant = dbMulti.getTenant(tenantId);
+      const templateKey = currentTenant?.agent_template_key || 'restaurant';
+      dbMulti.updateTenantAgent(tenantId, templateKey, agentCustomPrompt);
     }
 
     // Update agent_template_key if provided (goes to tenants table)
@@ -397,7 +420,9 @@ router.put('/:id/settings', requireAuth, (req, res) => {
         });
       }
 
-      dbMulti.updateTenantAgent(tenantId, agentTemplateKey, null);
+      // Preserve existing custom prompt when only updating template
+      const existingTenant = dbMulti.getTenant(tenantId);
+      dbMulti.updateTenantAgent(tenantId, agentTemplateKey, existingTenant?.agent_custom_prompt || null);
       console.log(`[Tenants] Updated agent template to ${agentTemplateKey} for tenant ${tenantId}`);
 
       // Log activity

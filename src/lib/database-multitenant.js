@@ -792,6 +792,62 @@ module.exports = {
     return items.length > 0 ? items : []; // Return empty array if no items
   },
 
+  getMenuItemForTenant: (id, tenantId) => {
+    const stmt = db.prepare('SELECT * FROM menu_items WHERE id = ? AND tenant_id = ?');
+    return stmt.get(id, tenantId) || null;
+  },
+
+  saveMenuItemForTenant: (tenantId, item) => {
+    const now = Date.now();
+    const stmt = db.prepare(`
+      INSERT INTO menu_items (tenant_id, name, price_cents, category, description, aliases, required_choices, optional_modifiers, incompatible_with, available, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const result = stmt.run(
+      tenantId,
+      item.name,
+      item.price_cents,
+      item.category || null,
+      item.description || null,
+      JSON.stringify(item.aliases || []),
+      JSON.stringify(item.required_choices || []),
+      JSON.stringify(item.optional_modifiers || []),
+      JSON.stringify(item.incompatible_with || []),
+      item.available !== undefined ? (item.available ? 1 : 0) : 1,
+      now,
+      now
+    );
+    return result.lastInsertRowid;
+  },
+
+  updateMenuItemForTenant: (id, tenantId, item) => {
+    const now = Date.now();
+    const stmt = db.prepare(`
+      UPDATE menu_items
+      SET name = ?, price_cents = ?, category = ?, description = ?, aliases = ?, required_choices = ?, optional_modifiers = ?, incompatible_with = ?, available = ?, updated_at = ?
+      WHERE id = ? AND tenant_id = ?
+    `);
+    return stmt.run(
+      item.name,
+      item.price_cents,
+      item.category || null,
+      item.description || null,
+      JSON.stringify(item.aliases || []),
+      JSON.stringify(item.required_choices || []),
+      JSON.stringify(item.optional_modifiers || []),
+      JSON.stringify(item.incompatible_with || []),
+      item.available !== undefined ? (item.available ? 1 : 0) : 1,
+      now,
+      id,
+      tenantId
+    );
+  },
+
+  deleteMenuItemForTenant: (id, tenantId) => {
+    const stmt = db.prepare('DELETE FROM menu_items WHERE id = ? AND tenant_id = ?');
+    return stmt.run(id, tenantId);
+  },
+
   // ====================
   // PHONE NUMBER REQUESTS
   // ====================
