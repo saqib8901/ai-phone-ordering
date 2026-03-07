@@ -33,7 +33,7 @@ router.post('/leads', (req, res) => {
         (business_name, business_address, business_type, locations, pos_system, features,
          contact_name, phone, email, source)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ).run(
+    `).run(
       businessName || null,
       businessAddress || null,
       businessType || null,
