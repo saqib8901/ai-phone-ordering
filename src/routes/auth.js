@@ -411,13 +411,20 @@ router.get('/me', requireAuth, async (req, res) => {
  * Verify JWT token validity
  */
 router.get('/verify', requireAuth, (req, res) => {
+  const tenant = req.user.tenantId ? dbMulti.getTenant(req.user.tenantId) : null;
   res.json({
     success: true,
     user: {
       id: req.user.id,
       email: req.user.email,
       role: req.user.role,
-      tenantId: req.user.tenantId
+      tenantId: req.user.tenantId,
+      businessType: tenant?.business_type || null,
+      tenant: tenant ? {
+        id: tenant.id,
+        businessName: tenant.business_name,
+        businessType: tenant.business_type,
+      } : null,
     }
   });
 });

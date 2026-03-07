@@ -95,9 +95,14 @@ function getSystemPrompt(langName, menuCategories, conversationContext = {}, ses
   const agentTemplates = require('./agent-templates');
 
   // Get tenant's selected agent template (defaults to 'general')
-  const templateKey = session?.tenantSettings?.agent_template_key ||
-                     session?.tenant?.agent_template_key ||
-                     'general';
+  let templateKey = session?.tenantSettings?.agent_template_key ||
+                   session?.tenant?.agent_template_key ||
+                   'general';
+
+  // If still 'general' but the tenant is a restaurant, use the restaurant prompt
+  if (templateKey === 'general' && session?.tenant?.business_type === 'restaurant') {
+    templateKey = 'restaurant';
+  }
 
   const template = agentTemplates.getTemplate(templateKey);
 
@@ -240,6 +245,9 @@ IMPORTANT - Handling confusion:
 - If stuck, offer alternatives: "I'm having trouble with that. How about I tell you what we have?"
 - Keep asking until you understand - persistence is key
 
+GREETING - How to start every call:
+Always begin by saying: "Thank you for calling ${session?.tenantName || 'us'}!" then continue with the normal language greeting flow.
+
 IMPORTANT - You're multilingual:
 You speak English, Spanish, and Chinese fluently. Always respond in ${langName}.
 If customer asks about languages, mention all three and ask their preference.
@@ -268,7 +276,7 @@ ${(() => {
         if (h.closed) return `  ${d.charAt(0).toUpperCase()+d.slice(1)}: Closed`;
         return `  ${d.charAt(0).toUpperCase()+d.slice(1)}: ${h.open || '?'} - ${h.close || '?'}`;
       }).filter(Boolean);
-      return lines.length ? `- Hours:\n${lines.join('\n')}` : '';
+      return lines.length ? `- Business Hours (ONLY open during these times — all other days/times the business is CLOSED):\n${lines.join('\n')}` : '- Business Hours: Not specified (assume closed if unsure)';
     } catch { return `- Hours: ${hours}`; }
   }
   return '';
