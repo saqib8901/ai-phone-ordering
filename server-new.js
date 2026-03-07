@@ -126,6 +126,15 @@ try {
   // Don't exit - demo leads is optional feature
 }
 
+// Run demo leads transcript migration
+try {
+  const demoLeadsTranscriptMigration = require('./src/lib/migrations/012_demo_leads_transcript');
+  demoLeadsTranscriptMigration.run();
+  console.log('[Server] Demo leads transcript migration completed successfully');
+} catch (err) {
+  console.error('[Server] Demo leads transcript migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');

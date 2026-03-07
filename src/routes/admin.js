@@ -67,4 +67,19 @@ router.get('/activity', requireAdmin, (req, res) => {
   }
 });
 
+/**
+ * GET /admin/demo-leads
+ * List all demo leads from the landing page (admin only)
+ */
+router.get('/demo-leads', requireAdmin, (req, res) => {
+  try {
+    const { db } = require('../lib/database-multitenant');
+    const leads = db.prepare('SELECT * FROM demo_leads ORDER BY created_at DESC').all();
+    res.json({ success: true, leads });
+  } catch (err) {
+    console.error('[Admin] Error fetching demo leads:', err);
+    res.status(500).json({ error: 'Failed to fetch demo leads' });
+  }
+});
+
 module.exports = router;
