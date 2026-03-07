@@ -279,6 +279,11 @@ app.get('/test-square', async (req, res) => {
 // CRITICAL: IP allowlist ensures only Twilio can call webhooks (prevents bot farm attacks)
 const { twilioIpAllowlist } = require('./src/middleware/twilio-ip-allowlist');
 app.use('/twilio', twilioIpAllowlist, strictVoiceRateLimiter, voiceRoutes);
+
+// Demo voice routes — NO IP allowlist (landing page browser demo calls)
+const demoVoiceRoutes = require('./src/routes/demo-voice');
+app.use('/twilio', demoVoiceRoutes);
+
 app.use('/admin', adminRoutes);
 app.use('/api/menu', menuRoutes);
 app.use('/api/calls', callsRoutes);
