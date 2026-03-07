@@ -3,11 +3,7 @@
 
 const express = require('express');
 const router = express.Router();
-const twilio = require('twilio');
 const { db } = require('../lib/database-multitenant');
-
-const AccessToken = twilio.jwt.AccessToken;
-const VoiceGrant = AccessToken.VoiceGrant;
 
 /**
  * POST /api/leads
@@ -55,42 +51,42 @@ router.post('/leads', (req, res) => {
 });
 
 /**
- * GET /api/demo/token
- * Generate a Twilio Access Token for browser-based voice calling (no auth required)
- * Rate limited at the server level
+ * GET /api/demo/retell-token?businessName=...
+ * Generate a Retell web call access token for browser-based voice demo (no auth required)
  */
-router.get('/demo/token', (req, res) => {
+router.get('/demo/retell-token', async (req, res) => {
   try {
-    const accountSid = process.env.TWILIO_ACCOUNT_SID;
-    const authToken = process.env.TWILIO_AUTH_TOKEN;
-    const apiKeySid = process.env.TWILIO_API_KEY_SID || accountSid;
-    const apiKeySecret = process.env.TWILIO_API_KEY_SECRET || authToken;
-    const twimlAppSid = process.env.DEMO_TWIML_APP_SID;
+    const apiKey = process.env.RETELL_API_KEY;
+    const agentId = process.env.RETELL_AGENT_ID;
 
-    if (!accountSid || !authToken) {
-      return res.status(503).json({ error: 'Voice calling not configured' });
+    if (!apiKey || !agentId) {
+      return res.status(503).json({ error: 'Demo voice calling not configured' });
     }
 
-    if (!twimlAppSid) {
-      return res.status(503).json({ error: 'Demo TwiML app not configured' });
+    const businessName = (req.query.businessName || 'your restaurant').toString();
+
+    const response = await fetch('https://api.retellai.com/v2/create-web-call', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        agent_id: agentId,
+        retell_llm_dynamic_variables: { business_name: businessName },
+      }),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      console.error('[Retell Token] API error:', text);
+      return res.status(502).json({ error: 'Failed to create demo call' });
     }
 
-    const identity = `demo-visitor-${Date.now()}`;
-
-    const voiceGrant = new VoiceGrant({
-      outgoingApplicationSid: twimlAppSid,
-      incomingAllow: false,
-    });
-
-    const token = new AccessToken(accountSid, apiKeySid, apiKeySecret, {
-      identity,
-      ttl: 3600,
-    });
-    token.addGrant(voiceGrant);
-
-    res.json({ token: token.toJwt(), identity });
+    const data = await response.json();
+    res.json({ access_token: data.access_token });
   } catch (err) {
-    console.error('[Demo Token] Error generating token:', err);
+    console.error('[Retell Token] Error:', err);
     res.status(500).json({ error: 'Failed to generate token' });
   }
 });
