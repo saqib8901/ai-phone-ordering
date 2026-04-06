@@ -135,6 +135,15 @@ try {
   console.error('[Server] Demo leads transcript migration error:', err);
 }
 
+// Add tenant_id to call_recordings for per-tenant recording access
+try {
+  const recordingsTenantMigration = require('./src/lib/migrations/013_recordings_tenant_id');
+  recordingsTenantMigration.run();
+  console.log('[Server] Recordings tenant_id migration completed successfully');
+} catch (err) {
+  console.error('[Server] Recordings tenant_id migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');

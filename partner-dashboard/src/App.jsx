@@ -4,6 +4,7 @@ import Layout from './components/Layout';
 import Login from './pages/Login';
 import Tenants from './pages/Tenants';
 import TenantPrompt from './pages/TenantPrompt';
+import TenantRecordings from './pages/TenantRecordings';
 import CallLogs from './pages/CallLogs';
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/" element={<Navigate to="/tenants" replace />} />
         <Route path="/tenants" element={<Tenants />} />
         <Route path="/tenants/:id/prompt" element={<TenantPrompt />} />
+        <Route path="/tenants/:id/recordings" element={<TenantRecordings />} />
         <Route path="/calls" element={<CallLogs />} />
       </Route>
       <Route path="/login" element={<Navigate to="/tenants" replace />} />

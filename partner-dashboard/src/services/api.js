@@ -89,6 +89,16 @@ class ApiService {
   async getCallsByTenant(tenantId) {
     return this.request(`/api/partner/calls/${tenantId}`);
   }
+
+  // Recordings
+  async getRecordingsByTenant(tenantId) {
+    return this.request(`/api/partner/tenants/${tenantId}/recordings`);
+  }
+
+  getRecordingAudioUrl(callSid) {
+    const token = this.getToken();
+    return `${this.baseUrl}/api/partner/recordings/${callSid}/audio?token=${token}`;
+  }
 }
 
 const api = new ApiService();

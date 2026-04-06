@@ -1674,13 +1674,19 @@ router.post('/recording-complete', async (req, res) => {
   const dbMulti = require('../lib/database-multitenant');
 
   try {
+    // Look up tenant_id from call_logs so we can scope recordings per tenant
+    const callLog = dbMulti.db.prepare(`
+      SELECT tenant_id FROM call_logs WHERE call_sid = ? LIMIT 1
+    `).get(callSid);
+    const tenantId = callLog ? callLog.tenant_id : null;
+
     // Store recording metadata
     dbMulti.db.prepare(`
-      INSERT OR REPLACE INTO call_recordings (call_sid, recording_sid, recording_url, duration, status, created_at)
-      VALUES (?, ?, ?, ?, ?, datetime('now'))
-    `).run(callSid, recordingSid, recordingUrl, recordingDuration, recordingStatus);
+      INSERT OR REPLACE INTO call_recordings (call_sid, recording_sid, recording_url, duration, status, tenant_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+    `).run(callSid, recordingSid, recordingUrl, recordingDuration, recordingStatus, tenantId);
 
-    console.log(`[Recording Complete] Stored recording metadata for ${callSid}`);
+    console.log(`[Recording Complete] Stored recording metadata for ${callSid} (tenant ${tenantId})`);
   } catch (err) {
     console.error(`[Recording Complete] Failed to store metadata:`, err.message);
   }
