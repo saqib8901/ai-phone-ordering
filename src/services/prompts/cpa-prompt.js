@@ -651,6 +651,22 @@ function getCPAFastResponse(speech, session) {
   };
 
   // ============================================================
+  // PRIORITY -1: SPEAK WITH NAMED PERSON / EMPLOYEE
+  // Must run before name extraction so "I'm here to speak with Mr. X"
+  // doesn't get parsed as a name introduction
+  // ============================================================
+  if (/\b(here\s*to\s*speak|here\s*to\s*talk|here\s*to\s*chat)\b/i.test(lower) ||
+      /\b(speak|talk)\s*(to|with)\s*(mr|mrs|ms|dr|miss|sir)\.?\s+\w+/i.test(lower)) {
+    console.log(`[CPA Fast] User wants to speak with named employee - no one available`);
+    return {
+      reply: "No one is available currently. Our office hours are Monday through Friday, 10 AM to 6 PM. Would you like to leave a message or make an appointment?",
+      mode: "general",
+      intent: "appointment",
+      collected_data: {}
+    };
+  }
+
+  // ============================================================
   // PRIORITY 0: PROACTIVE NAME EXTRACTION (any step)
   // If user says "my name is X" or "this is X", extract it now
   // ============================================================
