@@ -1970,7 +1970,9 @@ function getCPAFastResponse(speech, session) {
         /\b(real\s*person|human\s*being|live\s*agent)\b/i.test(lower) ||
         /\b(can\s*i\s*speak|can\s*i\s*talk|is\s*anyone\s*available|is\s*anybody\s*there)\b/i.test(lower) ||
         /\b(like\s*to\s*speak|like\s*to\s*talk|want\s*to\s*speak|want\s*to\s*talk)\b/i.test(lower) ||
-        /\b(speak|talk)\s*(to|with)\s*a\s*(hud|heart|hood|hub)\b/i.test(lower)) {
+        /\b(speak|talk)\s*(to|with)\s*a\s*(hud|heart|hood|hub)\b/i.test(lower) ||
+        /\b(here\s*to\s*speak|here\s*to\s*talk|here\s*to\s*chat)\b/i.test(lower) ||
+        /\b(speak|talk)\s*(to|with)\s*(mr|mrs|ms|dr|miss|sir)\.?\s+\w+/i.test(lower)) {
       console.log(`[CPA Fast] User wants to talk to someone - offering message or appointment`);
       return {
         reply: "No one is available currently. Our office hours are Monday through Friday, 10 AM to 6 PM. Would you like to leave a message or make an appointment?",
