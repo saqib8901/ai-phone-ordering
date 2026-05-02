@@ -1646,7 +1646,8 @@ router.post('/status', twilioWebhookAuth, async (req, res) => {
     const activeCall = callLogger.getActiveCall(callSid);
     if (activeCall) {
       const finalStatus = callStatus === 'completed' ? 'completed' : 'failed';
-      callLogger.endCall(callSid, finalStatus, null, false, null);
+      const session = getSession(callSid);
+      callLogger.endCall(callSid, finalStatus, null, false, null, session);
       stateMachine.cleanup(callSid);
     }
     // Clean up any Deepgram stream for this call

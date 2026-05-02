@@ -93,6 +93,20 @@ class CRMService {
       return { synced: false, reason: 'test_call' };
     }
 
+    // Only sync calls that reached a meaningful conclusion
+    const GHL_SYNC_STATUSES = [
+      'appointment_booked',
+      'appointment_requested',
+      'emergency_appointment_requested',
+      'message_left',
+      'user_ended',
+      'escalated'
+    ];
+    if (!GHL_SYNC_STATUSES.includes(finalStatus)) {
+      console.log(`[CRM] Skipping GHL sync for status: ${finalStatus}`);
+      return { synced: false, reason: 'status_not_synced' };
+    }
+
     // Get CRM client
     const client = this.getClient(tenantId);
     if (!client) {

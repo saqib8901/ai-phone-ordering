@@ -201,10 +201,19 @@ class CallLogger {
     const durationSeconds = Math.floor((Date.now() - call.startTime) / 1000);
     const confidenceScore = this.calculateConfidenceScore(call);
 
-    // Build transcript string
-    const transcriptText = call.transcript.map(msg =>
-      `[${msg.role.toUpperCase()}]: ${msg.content}`
-    ).join('\n');
+    // Build transcript string from callLogger's tracked messages
+    let transcriptText = call.transcript
+      .map(msg => `[${msg.role.toUpperCase()}]: ${msg.content}`)
+      .join('\n');
+
+    // Fallback: if callLogger transcript is empty (e.g. CPA agent dropped call),
+    // use session.messages so the full conversation is never lost
+    if (!transcriptText && session?.messages?.length) {
+      transcriptText = session.messages
+        .filter(msg => msg.role === 'user' || msg.role === 'assistant')
+        .map(msg => `[${msg.role.toUpperCase()}]: ${msg.content}`)
+        .join('\n');
+    }
 
     // Calculate average STT confidence
     const avgSTT = call.sttConfidences.length > 0
