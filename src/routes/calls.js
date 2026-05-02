@@ -77,7 +77,7 @@ router.get('/failed', requireAuth, (req, res) => {
       if (!req.user.tenantId) {
         return res.status(403).json({ success: false, error: 'No tenant associated with this user' });
       }
-      calls = dbMulti.getCallLogsByTenant(req.user.tenantId).filter(c => c.final_status === 'failed');
+      calls = dbMulti.getCallLogsByTenant(req.user.tenantId).filter(c => c.finalStatus === 'failed');
     }
 
     res.json({
@@ -109,7 +109,7 @@ router.get('/escalated', requireAuth, (req, res) => {
       if (!req.user.tenantId) {
         return res.status(403).json({ success: false, error: 'No tenant associated with this user' });
       }
-      calls = dbMulti.getCallLogsByTenant(req.user.tenantId).filter(c => c.escalated === 1);
+      calls = dbMulti.getCallLogsByTenant(req.user.tenantId).filter(c => c.escalated);
     }
 
     res.json({

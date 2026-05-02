@@ -225,23 +225,27 @@ class CallLogger {
     const agentTemplateUsed = session?.tenantSettings?.agent_template_key || null;
 
     // Update database with final data
-    db.updateCallLog(callSid, {
-      customerPhone: call.customerPhone,
-      durationSeconds,
-      transcript: transcriptText,
-      extractedOrder,
-      validationErrors: call.validationErrors,
-      confidenceScore,
-      finalStatus,
-      sttConfidence: avgSTT,
-      clarificationCount: call.clarificationCount,
-      confusionCount: call.confusionCount,
-      stateHistory: call.stateHistory,
-      escalated,
-      escalationReason,
-      is_test_call: isTestCall,  // NEW
-      agent_template_used: agentTemplateUsed  // NEW
-    });
+    try {
+      db.updateCallLog(callSid, {
+        customerPhone: call.customerPhone,
+        durationSeconds,
+        transcript: transcriptText,
+        extractedOrder,
+        validationErrors: call.validationErrors,
+        confidenceScore,
+        finalStatus,
+        sttConfidence: avgSTT,
+        clarificationCount: call.clarificationCount,
+        confusionCount: call.confusionCount,
+        stateHistory: call.stateHistory,
+        escalated,
+        escalationReason,
+        is_test_call: isTestCall,
+        agent_template_used: agentTemplateUsed
+      });
+    } catch (dbErr) {
+      console.error(`[CallLogger] DB update failed for ${callSid}:`, dbErr.message);
+    }
 
     // NEW: Increment test call counter for tenant
     if (isTestCall && session?.tenantId) {
@@ -250,7 +254,7 @@ class CallLogger {
       console.log(`[CallLogger] Incremented test call count for tenant ${session.tenantId}`);
     }
 
-    console.log(`[CallLogger] Ended call ${callSid}: status=${finalStatus}, confidence=${confidenceScore.toFixed(2)}, duration=${durationSeconds}s`);
+    console.log(`[CallLogger] Ended call ${callSid}: status=${finalStatus}, confidence=${confidenceScore.toFixed(2)}, duration=${durationSeconds}s, transcript_chars=${transcriptText?.length || 0}, session_msgs=${session?.messages?.length || 0}`);
 
     // Broadcast call end via WebSocket
     const ws = this.getWsService();
