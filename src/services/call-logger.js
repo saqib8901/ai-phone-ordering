@@ -201,16 +201,16 @@ class CallLogger {
     const durationSeconds = Math.floor((Date.now() - call.startTime) / 1000);
     const confidenceScore = this.calculateConfidenceScore(call);
 
-    // Build transcript string from callLogger's tracked messages
-    let transcriptText = call.transcript
-      .map(msg => `[${msg.role.toUpperCase()}]: ${msg.content}`)
-      .join('\n');
-
-    // Fallback: if callLogger transcript is empty (e.g. CPA agent dropped call),
-    // use session.messages so the full conversation is never lost
-    if (!transcriptText && session?.messages?.length) {
+    // Prefer session.messages (most complete) over callLogger's internal transcript
+    // session.messages captures every turn; call.transcript may miss some CPA paths
+    let transcriptText;
+    if (session?.messages?.length) {
       transcriptText = session.messages
         .filter(msg => msg.role === 'user' || msg.role === 'assistant')
+        .map(msg => `[${msg.role.toUpperCase()}]: ${msg.content}`)
+        .join('\n');
+    } else {
+      transcriptText = call.transcript
         .map(msg => `[${msg.role.toUpperCase()}]: ${msg.content}`)
         .join('\n');
     }

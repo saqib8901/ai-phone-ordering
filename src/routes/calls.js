@@ -40,11 +40,11 @@ router.get('/', requireAuth, (req, res) => {
 
       // Apply filters if provided
       if (status) {
-        calls = calls.filter(c => c.final_status === status);
+        calls = calls.filter(c => c.finalStatus === status);
       }
       if (lowConfidence) {
         const threshold = parseFloat(lowConfidence) || 0.5;
-        calls = calls.filter(c => c.confidence_score < threshold);
+        calls = calls.filter(c => c.confidenceScore < threshold);
       }
     }
 

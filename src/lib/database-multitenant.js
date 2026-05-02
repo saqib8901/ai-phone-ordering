@@ -779,7 +779,27 @@ module.exports = {
       ORDER BY created_at DESC
       LIMIT 1000
     `);
-    return stmt.all(tenantId);
+    return stmt.all(tenantId).map(row => ({
+      callSid: row.call_sid,
+      customerPhone: row.customer_phone,
+      durationSeconds: row.duration_seconds,
+      transcript: row.transcript,
+      extractedOrder: row.extracted_order ? JSON.parse(row.extracted_order) : null,
+      validationErrors: JSON.parse(row.validation_errors || '[]'),
+      confidenceScore: row.confidence_score,
+      finalStatus: row.final_status,
+      sttConfidence: row.stt_confidence,
+      clarificationCount: row.clarification_count,
+      confusionCount: row.confusion_count,
+      stateHistory: JSON.parse(row.state_history || '[]'),
+      escalated: Boolean(row.escalated),
+      escalationReason: row.escalation_reason,
+      tenantId: row.tenant_id,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      isTestCall: Boolean(row.is_test_call),
+      agentTemplateUsed: row.agent_template_used
+    }));
   },
   // Menu items (multi-tenant queries)
   getMenuItems: (tenantId) => {
