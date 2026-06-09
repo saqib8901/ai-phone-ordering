@@ -23,7 +23,7 @@ function run() {
     `);
 
     const result = stmt.run(
-      'pit-8ac7833e-a859-402b-af65-e93364003cdb',  // Rotated March 2026
+      'pit-cf2cbd1e-5fc8-4b16-82ec-d24245ea3e16',  // Rotated June 2026
       Date.now()
     );
 
