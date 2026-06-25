@@ -1,0 +1,4 @@
+project_id = "mbhvznanhwyxbcpdkuqk"
+
+[functions.pos-sync]
+verify_jwt = false

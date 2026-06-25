@@ -116,6 +116,38 @@ router.put('/notifications/mark-all-read', requireAdmin, (req, res) => {
 });
 
 /**
+ * GET /api/admin/users
+ * List all platform users with their tenant info (admin only)
+ */
+router.get('/admin/users', requireAdmin, (req, res) => {
+  try {
+    const { db } = require('../lib/database-multitenant');
+    const users = db.prepare(`
+      SELECT u.id, u.email, u.role, u.created_at,
+             t.id AS tenant_id, t.business_name AS tenant_name
+      FROM users u
+      LEFT JOIN tenants t ON t.id = u.tenant_id
+      ORDER BY u.created_at DESC
+    `).all();
+
+    res.json({
+      success: true,
+      users: users.map(u => ({
+        id: u.id,
+        email: u.email,
+        role: u.role,
+        tenantId: u.tenant_id,
+        tenantName: u.tenant_name || null,
+        createdAt: u.created_at,
+      })),
+    });
+  } catch (error) {
+    console.error('[Admin Users] Error:', error);
+    res.status(500).json({ error: 'Failed to fetch users' });
+  }
+});
+
+/**
  * DELETE /api/admin/notifications/:id
  * Delete a notification (optional feature)
  * Admin only
