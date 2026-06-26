@@ -144,6 +144,15 @@ try {
   console.error('[Server] Recordings tenant_id migration error:', err);
 }
 
+// Add Sakki Computers & Security as a new tenant
+try {
+  const sakkiMigration = require('./src/lib/migrations/014_sakki_computers');
+  sakkiMigration.run();
+  console.log('[Server] Sakki tenant migration completed successfully');
+} catch (err) {
+  console.error('[Server] Sakki tenant migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
