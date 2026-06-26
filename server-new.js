@@ -153,6 +153,15 @@ try {
   console.error('[Server] Sakki tenant migration error:', err);
 }
 
+// Save Sakki per-tenant Twilio credentials
+try {
+  const sakkiTwilioMigration = require('./src/lib/migrations/015_sakki_twilio_credentials');
+  sakkiTwilioMigration.run();
+  console.log('[Server] Sakki Twilio credentials migration completed successfully');
+} catch (err) {
+  console.error('[Server] Sakki Twilio credentials migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
