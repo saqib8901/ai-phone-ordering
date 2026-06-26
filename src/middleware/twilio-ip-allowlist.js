@@ -52,13 +52,9 @@ function isTwilioIP(ip) {
  * CRITICAL: Prevents bot farms from hitting your Twilio webhooks
  */
 function twilioIpAllowlist(req, res, next) {
-  // Skip if explicitly disabled
-  if (process.env.TWILIO_IP_ALLOWLIST === 'false' || process.env.TWILIO_IP_ALLOWLIST === '0') {
-    return next();
-  }
-
-  // Skip in development mode unless explicitly enabled
-  if (process.env.NODE_ENV !== 'production' && process.env.TWILIO_IP_ALLOWLIST !== 'true') {
+  // Only enforce if explicitly enabled — prevents blocking new Twilio accounts
+  // that may route through IPs not in the hardcoded list
+  if (process.env.TWILIO_IP_ALLOWLIST !== 'true') {
     return next();
   }
 
