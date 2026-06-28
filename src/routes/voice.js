@@ -739,8 +739,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === Mid-call language switch (SKIP for CPA agents) ===
-  if (!isCPAAgent) {
+  // === Mid-call language switch (SKIP for CPA and Sakki agents) ===
+  if (!isCPAAgent && !isSakkiAgent) {
     const maybeSwitch = detectLanguageKey(speech);
     if (maybeSwitch && maybeSwitch !== session.langKey && LANGUAGE_OPTIONS[maybeSwitch]) {
       session.langKey = maybeSwitch;
@@ -767,9 +767,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === Language question handler (SKIP for CPA agents) ===
+  // === Language question handler (SKIP for CPA and Sakki agents) ===
   const { findMenuItem } = require('../lib/router');
-  if (!isCPAAgent && (isLanguageQuestion(speech) || (mentionsLanguageWords(speech) && !findMenuItem(speech)))) {
+  if (!isCPAAgent && !isSakkiAgent && (isLanguageQuestion(speech) || (mentionsLanguageWords(speech) && !findMenuItem(speech)))) {
     const gather = twiml.gather(gatherOpts(session));
     let reply;
     if (session.langKey === 'es') {
@@ -790,8 +790,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     return res.type('text/xml').send(twiml.toString());
   }
 
-  // === Check cache first (SKIP for CPA agents - cache is restaurant-specific) ===
-  const cached = !isCPAAgent ? getCachedResponse(speech, session.langKey) : null;
+  // === Check cache first (SKIP for CPA and Sakki agents - cache is restaurant-specific) ===
+  const cached = (!isCPAAgent && !isSakkiAgent) ? getCachedResponse(speech, session.langKey) : null;
 
   // === CPA Agent - Initialize flow and LAZY-LOAD calendar ===
   if (isCPAAgent) {
@@ -1198,7 +1198,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // === Fast router (English only, SKIP for CPA agents) ===
   let quick = null;
-  if (!isCPAAgent && FAST_ROUTER_ENABLED && session.langKey === 'en') {
+  if (!isCPAAgent && !isSakkiAgent && FAST_ROUTER_ENABLED && session.langKey === 'en') {
     quick = fastRoute(speech, session.order);
     if (!quick) {
       const missing = nextMissingSlot(session.order);
