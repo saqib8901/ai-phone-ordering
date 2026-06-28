@@ -136,6 +136,9 @@ async function bookSakkiAppointment(session, callSid) {
   // Send email notification
   try {
     const notifEmail = getNotificationEmail(session);
+    const bizName = session.tenantSettings?.business_name ||
+                    session.tenant?.business_name ||
+                    'Sakki Computers & Security';
     if (emailService.isConfigured() && notifEmail) {
       await emailService.sendAppointmentNotification({
         to: notifEmail,
@@ -144,6 +147,7 @@ async function bookSakkiAppointment(session, callSid) {
         serviceType: serviceLabel,
         preferredDate: matchedSlot.displayDate,
         preferredTime: matchedSlot.displayTime,
+        businessName: bizName,
         additionalNotes: [
           d.problem_description ? `Issue: ${d.problem_description}` : '',
           d.email ? `Email: ${d.email}` : '',

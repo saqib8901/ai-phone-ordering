@@ -43,7 +43,8 @@ class EmailService {
     preferredDate,
     preferredTime,
     isEmergency = false,
-    additionalNotes = ''
+    additionalNotes = '',
+    businessName = null
   }) {
     if (!this.isEnabled) {
       console.warn('[Email] Email service not configured');
@@ -78,7 +79,7 @@ class EmailService {
             </div>
             <div class="content">
               <div class="field ${isEmergency ? 'emergency' : ''}">
-                <label>Patient Name:</label>
+                <label>Customer Name:</label>
                 <p>${patientName}</p>
               </div>
               <div class="field">
@@ -105,7 +106,7 @@ class EmailService {
               ` : ''}
               <div class="field">
                 <label>Received Via:</label>
-                <p>AI Phone Receptionist (Sarah)</p>
+                <p>${businessName || 'AI Phone Receptionist'}</p>
               </div>
               <div class="field">
                 <label>Timestamp:</label>
@@ -122,7 +123,7 @@ class EmailService {
       `;
 
       const info = await this.transporter.sendMail({
-        from: `"Posh Dental AI Receptionist" <${process.env.SMTP_USER}>`,
+        from: `"${businessName || 'AI Receptionist'}" <${process.env.SMTP_USER}>`,
         to: to,
         subject: subject,
         html: html
