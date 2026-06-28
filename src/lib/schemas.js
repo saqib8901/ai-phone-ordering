@@ -126,11 +126,20 @@ const MixedResponseSchema = z.object({
   conversationTopic: z.string().optional()
 });
 
+// Sakki IT & Tech agent mode
+const SakkiResponseSchema = z.object({
+  reply: z.string().min(1).max(1000),
+  mode: z.literal('sakki'),
+  intent: z.string().optional(),
+  collected_data: z.record(z.any()).optional()
+});
+
 // Discriminated union - validates based on mode field
 const FlexibleLLMResponseSchema = z.discriminatedUnion('mode', [
   GeneralResponseSchema,
   OrderResponseSchema,
-  MixedResponseSchema
+  MixedResponseSchema,
+  SakkiResponseSchema
 ]);
 
 const SessionSchema = z.object({
