@@ -1814,4 +1814,32 @@ router.get('/recordings/:callSid', async (req, res) => {
   }
 });
 
+// === Sakki Calendar Diagnostic ===
+router.get('/sakki-calendar-test', async (req, res) => {
+  try {
+    const googleCalendar = require('../services/google-calendar');
+    const configured = googleCalendar.isConfigured();
+    if (!configured) {
+      return res.json({
+        ok: false,
+        error: 'Google Calendar not configured — check GOOGLE_CLIENT_EMAIL, GOOGLE_PRIVATE_KEY, SAKKI_CALENDAR_ID env vars on Render',
+        env: {
+          GOOGLE_CLIENT_EMAIL: process.env.GOOGLE_CLIENT_EMAIL ? 'set' : 'MISSING',
+          GOOGLE_PRIVATE_KEY:  process.env.GOOGLE_PRIVATE_KEY  ? 'set' : 'MISSING',
+          SAKKI_CALENDAR_ID:   process.env.SAKKI_CALENDAR_ID   ? 'set' : 'MISSING',
+        }
+      });
+    }
+    const slots = await googleCalendar.getAvailableSlots(3, 5);
+    res.json({
+      ok: true,
+      calendarId: process.env.SAKKI_CALENDAR_ID,
+      slotsFound: slots.length,
+      slots: slots.map(s => s.displayFull),
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 module.exports = router;

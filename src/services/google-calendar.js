@@ -17,11 +17,17 @@ const BUSINESS_HOURS = {
 };
 
 function isConfigured() {
-  return !!(
-    process.env.GOOGLE_CLIENT_EMAIL &&
-    process.env.GOOGLE_PRIVATE_KEY &&
-    process.env.SAKKI_CALENDAR_ID
-  );
+  const hasEmail = !!process.env.GOOGLE_CLIENT_EMAIL;
+  const hasKey   = !!process.env.GOOGLE_PRIVATE_KEY;
+  const hasCalId = !!process.env.SAKKI_CALENDAR_ID;
+  if (!hasEmail || !hasKey || !hasCalId) {
+    console.warn('[GoogleCalendar] Missing env vars:', {
+      GOOGLE_CLIENT_EMAIL: hasEmail ? 'set' : 'MISSING',
+      GOOGLE_PRIVATE_KEY:  hasKey   ? 'set' : 'MISSING',
+      SAKKI_CALENDAR_ID:   hasCalId ? 'set' : 'MISSING',
+    });
+  }
+  return hasEmail && hasKey && hasCalId;
 }
 
 function getClient() {
@@ -107,9 +113,12 @@ async function getBusyTimes(timeMin, timeMax) {
         items: [{ id: calendarId }],
       },
     });
-    return res.data.calendars?.[calendarId]?.busy || [];
+    const busy = res.data.calendars?.[calendarId]?.busy || [];
+    console.log(`[GoogleCalendar] freebusy returned ${busy.length} busy intervals for ${calendarId}`);
+    return busy;
   } catch (err) {
     console.error('[GoogleCalendar] freebusy error:', err.message);
+    if (err.code) console.error('[GoogleCalendar] Error code:', err.code, err.errors);
     return [];
   }
 }
