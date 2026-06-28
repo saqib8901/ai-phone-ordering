@@ -279,22 +279,30 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 
   // Configure gather options based on agent template
   const isCPATemplate = agentTemplateKey === 'cpa';
+  const isSakkiTemplate = agentTemplateKey === 'sakki';
   const gather = twiml.gather({
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
-    timeout: isCPATemplate ? 8 : 5,
+    timeout: (isCPATemplate || isSakkiTemplate) ? 8 : 5,
     language: 'en-US',
-    speechTimeout: isCPATemplate ? 3 : 'auto',
-    bargeIn: !isCPATemplate,  // CPA agents should NOT be interrupted
-    hints: isCPATemplate
+    speechTimeout: (isCPATemplate || isSakkiTemplate) ? 3 : 'auto',
+    bargeIn: !(isCPATemplate || isSakkiTemplate),
+    hints: isSakkiTemplate
+      ? 'appointment, computer, laptop, phone, screen, repair, sales, security, camera, IT, help'
+      : isCPATemplate
       ? 'appointment, schedule, consultation, taxes, message, callback'
       : 'English, Spanish, Chinese, español, 中文, inglés'
   });
 
   // Use agent-template-specific greeting
   let greeting;
-  if (isCPATemplate) {
+  if (isSakkiTemplate) {
+    greeting = `Thank you for calling Sakki Computers and Security. How can I help you today?`;
+    session.languageConfirmed = true;
+    session.langKey = 'en';
+    console.log(`[Voice] Sakki agent - English only, skipping language selection`);
+  } else if (isCPATemplate) {
     // CPA greeting - no language selection, professional tone
     greeting = `Thanks for calling Ahad and Co CPA firm. How can I help you today?`;
 
@@ -376,11 +384,12 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   }
   const convSM = session.convStateMachine;
 
-  // Detect agent template for this session (CPA vs Restaurant vs other)
+  // Detect agent template for this session (CPA vs Sakki vs Restaurant vs other)
   const agentTemplateKey = session.tenant?.agent_template_key ||
                           session.tenantSettings?.agent_template_key ||
                           'restaurant';
   const isCPAAgent = agentTemplateKey === 'cpa';
+  const isSakkiAgent = agentTemplateKey === 'sakki';
 
   // Handle DTMF input (keypad) - user typed phone number
   if (digits && !speech) {
@@ -802,6 +811,20 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (needsCalendar) {
       console.log('[CPA] Lazy-loading calendar (appointment keywords detected)');
       await cpaFlowHandler.checkCalendarAvailability(session);
+    }
+  }
+
+  // === Sakki Agent - Initialize flow and LAZY-LOAD calendar ===
+  if (isSakkiAgent) {
+    const sakkiHandler = require('../lib/sakki-flow-handler');
+    sakkiHandler.initializeSakkiFlow(session);
+
+    const needsCalendar = !session.sakkiFlow?.slotsLoaded &&
+      /\b(appointment|schedule|book|available|earliest|repair|fix|service|help|time|day|when|monday|tuesday|wednesday|thursday|friday|saturday|morning|afternoon|today|tomorrow|next week)\b/i.test(speech);
+
+    if (needsCalendar) {
+      console.log('[Sakki] Lazy-loading calendar (service/appointment keywords detected)');
+      await sakkiHandler.checkSakkiCalendar(session);
     }
   }
 
@@ -1358,9 +1381,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Handle timeout
   if (result?.timeout) {
-    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
-    // Use CPA-appropriate message for CPA agents
-    const hedge = isCPAAgent
+    const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    const hedge = (isCPAAgent || isSakkiAgent)
       ? "One moment please, I'm processing that."
       : repairLine();
     await sayWithElevenLabs(gather, hedge, { session, callSid });
@@ -1374,8 +1396,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Handle error
   if (result?.error) {
-    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
-    const errorReply = isCPAAgent
+    const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    const errorReply = (isCPAAgent || isSakkiAgent)
       ? "I didn't quite catch that. Could you repeat it?"
       : "I'm having a bit of trouble. Could you repeat that?";
     await sayWithElevenLabs(gather, errorReply, { session, callSid });
@@ -1393,8 +1415,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   if (!parsed.success) {
     MetricsCollector.recordOpenAILatency(callSid, openaiLatency, false, 'parse_error');
-    const gather = twiml.gather(isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
-    const fallbackReply = isCPAAgent
+    const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    const fallbackReply = (isCPAAgent || isSakkiAgent)
       ? "I didn't quite catch that. Could you say that again?"
       : "Sorry, I didn't get that. What would you like?";
     await sayWithElevenLabs(gather, fallbackReply, { session, callSid });
@@ -1462,6 +1484,30 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       log({ path: 'cpa_user_goodbye' });
       return res.type('text/xml').send(twiml.toString());
     }
+  }
+
+  // === Sakki Agent - Handle appointment booking and transfers ===
+  if (isSakkiAgent) {
+    const { handleSakkiCall } = require('../lib/sakki-flow-handler');
+    const done = await handleSakkiCall(twiml, session, callSid, parsed.data);
+
+    if (done) {
+      session.messages.push({ role: 'user', content: speech });
+      callLogger.logMessage(callSid, 'user', speech);
+      return res.type('text/xml').send(twiml.toString());
+    }
+
+    // Not done — say the AI reply and keep gathering
+    const gather = twiml.gather(gatherCPAOpts(session));
+    await sayWithElevenLabs(gather, reply, { session, callSid });
+    twiml.redirect('/twilio/assistant');
+
+    session.messages.push({ role: 'user', content: speech });
+    session.messages.push({ role: 'assistant', content: reply });
+    callLogger.logMessage(callSid, 'user', speech);
+    callLogger.logMessage(callSid, 'assistant', reply);
+
+    return res.type('text/xml').send(twiml.toString());
   }
 
   // NEW: Handle different conversation modes

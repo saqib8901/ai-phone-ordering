@@ -2,6 +2,7 @@
 // Agent template definitions for multi-tenant AI personality system
 
 const { getCPAPrompt } = require('./prompts/cpa-prompt');
+const { getSakkiPrompt } = require('./prompts/sakki-prompt');
 
 const AGENT_TEMPLATES = {
   restaurant: {
@@ -153,6 +154,22 @@ Represent ${businessName} professionally!`;
     ],
     promptBuilder: (session, menuCategories, conversationContext) => {
       return getCPAPrompt(session, conversationContext);
+    }
+  },
+
+  sakki: {
+    key: 'sakki',
+    displayName: 'IT & Tech Services Receptionist',
+    description: 'Books repair appointments, routes sales/CCTV to staff, handles IT and mobile service inquiries',
+    category: 'professional_services',
+    iconName: 'computer',
+    exampleInteractions: [
+      { user: "My laptop won't turn on", assistant: "I can help with that! The earliest appointment I have is tomorrow at 10 AM. Does that work for you?" },
+      { user: "I need to install security cameras", assistant: "Absolutely! Let me connect you to our security installations team right away." },
+      { user: "My iPhone screen is cracked", assistant: "We can definitely fix that. Can you tell me what happened to the screen?" }
+    ],
+    promptBuilder: (session, _menuCategories, conversationContext) => {
+      return getSakkiPrompt(session, conversationContext);
     }
   }
 };

@@ -162,6 +162,15 @@ try {
   console.error('[Server] Sakki Twilio credentials migration error:', err);
 }
 
+// Switch Sakki to purpose-built sakki agent template
+try {
+  const sakkiTemplateMigration = require('./src/lib/migrations/016_sakki_agent_template');
+  sakkiTemplateMigration.run();
+  console.log('[Server] Sakki agent template migration completed successfully');
+} catch (err) {
+  console.error('[Server] Sakki agent template migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
