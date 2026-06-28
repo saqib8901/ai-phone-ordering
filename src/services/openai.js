@@ -454,10 +454,18 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
     const T_START = Date.now();
 
     // Build messages array with conversation history
+    const agentKey = session?.tenantSettings?.agent_template_key ||
+                     session?.tenant?.agent_template_key || 'restaurant';
+    const isRestaurantAgent = !agentKey || agentKey === 'restaurant' || agentKey === 'dental';
+
     const messages = [
       { role: 'system', content: getSystemPrompt(langName, menuCategories, conversationContext, session) },
-      { role: 'system', content: `Current order state: ${JSON.stringify(order)}` }
     ];
+
+    // Only inject restaurant order state for restaurant/dental agents — not CPA or Sakki
+    if (isRestaurantAgent) {
+      messages.push({ role: 'system', content: `Current order state: ${JSON.stringify(order)}` });
+    }
 
     // Add conversation history - configurable memory limit
     const historyLimit = parseInt(process.env.CONVERSATION_HISTORY_LIMIT || '10', 10);
@@ -466,12 +474,15 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
       : conversationHistory.slice(-historyLimit);
     messages.push(...recentHistory);
 
+    // Sakki needs more tokens: larger JSON structure (collected_data has 8 fields)
+    const maxTokens = agentKey === 'sakki' ? 300 : 150;
+
     const completion = await openai.chat.completions.create({
       model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
       temperature: 0.15,
       response_format: { type: 'json_object' },
       messages,
-      max_tokens: 150
+      max_tokens: maxTokens
     });
     return { completion, dur_ms: Date.now() - T_START };
   };

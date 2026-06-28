@@ -127,9 +127,10 @@ You MUST respond with valid JSON only — no extra text before or after:
 - Never ask for information already collected (see ALREADY COLLECTED above).
 - Never ask for multiple pieces of info in one turn — one question at a time.
 - For phone numbers: after collecting, read it back digit by digit: "I have 9-2-9, 3-7-8, 6-7-6-2. Is that right?"
-- When customer confirms ALL details (name, phone, email, slot), set "confirmed": true in collected_data.
+- CONFIRMATION REQUIRED: Before setting confirmed=true, you MUST first read back ALL info (name, phone, email, appointment time) and wait for the customer to say yes. Only set confirmed=true after they verbally confirm.
 - Only set collected_data fields that were JUST provided in this turn. Everything else must be null.
 - For sales and cctv: set the intent and include transfer language in your reply. Do not start booking.
+- NEVER ask about pickup, delivery, order method, or any restaurant topics — this is an IT/tech repair shop.
 - Context: ${JSON.stringify(conversationContext || {})}`;
 }
 

@@ -5,6 +5,7 @@ const googleCalendar = require('../services/google-calendar');
 const emailService = require('../services/email');
 const dbMulti = require('./database-multitenant');
 const { sayWithElevenLabs, gatherCPAOpts } = require('./twilio');
+const { normalizeEmail } = require('./cpa-flow-handler');
 
 const TRANSFER_PHONE = process.env.SAKKI_TRANSFER_PHONE || '+19293786762';
 
@@ -48,8 +49,11 @@ async function checkSakkiCalendar(session) {
 function mergeCollectedData(session, newData) {
   if (!newData) return;
   const target = session.sakkiFlow.collectedData;
-  for (const [key, value] of Object.entries(newData)) {
+  for (let [key, value] of Object.entries(newData)) {
     if (value !== null && value !== undefined && value !== '') {
+      if (key === 'email' && typeof value === 'string') {
+        value = normalizeEmail(value) || value;
+      }
       target[key] = value;
     }
   }
@@ -214,24 +218,25 @@ async function handleSakkiCall(twiml, session, callSid, aiResponse) {
 
   // --- APPOINTMENT BOOKING FLOW ---
   if (['it_services', 'mobile_repair'].includes(flow.intent)) {
-    // Check if customer just confirmed and we have all data
-    if (collected_data?.confirmed === true || flow.collectedData.confirmed === true) {
-      if (isReadyToBook(session)) {
-        flow.step = 'booked';
-        const booked = await bookSakkiAppointment(session, callSid);
+    // Update step based on what's collected so far (BEFORE checking confirmation)
+    updateStep(session);
 
-        if (booked) {
-          const confirmReply = reply || `You're all set! Your appointment has been booked. We'll see you then — thanks for calling Sakki Computers and Security!`;
-          await sayWithElevenLabs(twiml, confirmReply, { session, callSid });
-          twiml.hangup();
-          session.messages.push({ role: 'assistant', content: confirmReply });
-          return true;
-        }
+    // Only book when:
+    // 1. AI just returned confirmed: true in THIS turn (not historical)
+    // 2. We've reached the confirmation step (AI read back all info)
+    // 3. All required fields are present
+    if (collected_data?.confirmed === true && flow.step === 'confirmation' && isReadyToBook(session)) {
+      flow.step = 'booked';
+      const booked = await bookSakkiAppointment(session, callSid);
+
+      if (booked) {
+        const confirmReply = reply || `You're all set! Your appointment has been booked. We'll see you then — thanks for calling Sakki Computers and Security!`;
+        await sayWithElevenLabs(twiml, confirmReply, { session, callSid });
+        twiml.hangup();
+        session.messages.push({ role: 'assistant', content: confirmReply });
+        return true;
       }
     }
-
-    // Update step based on what's collected so far
-    updateStep(session);
   }
 
   // Not done yet — return false, let voice.js handle the standard reply+gather
@@ -240,13 +245,21 @@ async function handleSakkiCall(twiml, session, callSid, aiResponse) {
 
 // Advance the flow step based on what data has been collected
 function updateStep(session) {
-  const { collectedData: d, availableSlots } = session.sakkiFlow;
+  const { collectedData: d, availableSlots, intent } = session.sakkiFlow;
 
-  if (!d.preferred_slot && availableSlots.length > 0) {
-    session.sakkiFlow.step = 'slot_selection';
-  } else if (!d.first_name || !d.last_name || !d.phone || !d.email) {
+  const needsProblem = intent === 'mobile_repair' && !d.problem_description;
+  const hasSlot = !!d.preferred_slot;
+  const hasName = d.first_name && d.last_name;
+  const hasContact = d.phone && d.email;
+  const allComplete = hasSlot && hasName && hasContact && !needsProblem;
+
+  if (needsProblem) {
     session.sakkiFlow.step = 'info_collection';
-  } else if (!d.confirmed) {
+  } else if (!hasSlot && availableSlots.length > 0) {
+    session.sakkiFlow.step = 'slot_selection';
+  } else if (!hasName || !hasContact) {
+    session.sakkiFlow.step = 'info_collection';
+  } else if (allComplete) {
     session.sakkiFlow.step = 'confirmation';
   }
 }
