@@ -299,18 +299,19 @@ async function createAppointment({ summary, description, startTime, endTime, att
   const calendarId = process.env.SAKKI_CALENDAR_ID;
   const calendar = getClient();
 
+  // Note: service accounts cannot invite attendees without Domain-Wide Delegation.
+  // Customer email is already included in description and sent via email service.
   const event = {
     summary,
     description,
     start: { dateTime: startTime, timeZone: TIMEZONE },
     end:   { dateTime: endTime,   timeZone: TIMEZONE },
-    ...(attendeeEmail ? { attendees: [{ email: attendeeEmail }] } : {}),
   };
 
   const res = await calendar.events.insert({
     calendarId,
     requestBody: event,
-    sendUpdates: attendeeEmail ? 'all' : 'none',
+    sendUpdates: 'none',
   });
 
   console.log(`[GoogleCalendar] Event created: ${res.data.id} — ${res.data.summary}`);
