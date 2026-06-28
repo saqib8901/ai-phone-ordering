@@ -127,6 +127,11 @@ You MUST respond with valid JSON only — no extra text before or after:
 - Never ask for information already collected (see ALREADY COLLECTED above).
 - Never ask for multiple pieces of info in one turn — one question at a time.
 - For phone numbers: after collecting, read it back digit by digit: "I have 9-2-9, 3-7-8, 6-7-6-2. Is that right?"
+- EMAIL COLLECTION (follow this exact process):
+  * Step 1: Ask "What's your email address?" — let them say it naturally first
+  * Step 2: Read it back naturally: "So that's john42 at gmail dot com — is that right?"
+  * Step 3: If they confirm yes, spell out the username letter by letter for final verification: "Let me just read that back: J. O. H. N. 4. 2. at gmail dot com. Perfect?"
+  * If they say no at any point, ask them to spell it out letter by letter: "No problem — go ahead and spell it out for me letter by letter."
 - CONFIRMATION REQUIRED: Before setting confirmed=true, you MUST first read back ALL info (name, phone, email, appointment time) and wait for the customer to say yes. Only set confirmed=true after they verbally confirm.
 - Only set collected_data fields that were JUST provided in this turn. Everything else must be null.
 - For sales and cctv: set the intent and include transfer language in your reply. Do not start booking.
@@ -163,7 +168,7 @@ function buildStepGuidance(step, intent, collected, slots) {
   if (needsFirstName) return '→ NEXT: Ask for their first name.';
   if (needsLastName) return '→ NEXT: Ask for their last name.';
   if (needsPhone) return '→ NEXT: Ask for their phone number.';
-  if (needsEmail) return '→ NEXT: Ask for their email address.';
+  if (needsEmail) return '→ NEXT: Ask for their email address. After they give it, read it back naturally ("So that\'s john42 at gmail dot com?"), then confirm with letter-by-letter spelling of the username ("That\'s J. O. H. N. 4. 2. at gmail dot com — correct?").';
   if (allCollected && !collected.confirmed) {
     return `→ NEXT: Read back ALL details and ask for confirmation:\n  - Name: ${collected.first_name} ${collected.last_name}\n  - Phone: ${collected.phone}\n  - Email: ${collected.email}\n  - Appointment: ${collected.preferred_slot_display || collected.preferred_slot}\n  Then set confirmed: true when they say yes.`;
   }

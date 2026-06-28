@@ -84,11 +84,9 @@ function normalizeEmail(rawEmail) {
           console.log(`[CPA Flow] Detected duplicate pattern "${username}" -> using "${part2Clean}"`);
           username = part2Clean;
         }
-        // If parts are similar length and first few chars match, use the cleaner one
-        else if (Math.abs(part1.length - part2Clean.length) <= 3 && part1.substring(0, 3) === part2Clean.substring(0, 3)) {
-          console.log(`[CPA Flow] Detected similar parts "${username}" -> using "${part2Clean}"`);
-          username = part2Clean;
-        }
+        // Removed: "similar parts" check was too broad and mangled legitimate dotted emails
+        // like "shakib.shams@gmail.com" -> "shams@gmail.com" (false positive). The duplicate
+        // pattern check above already handles real STT artifacts.
         // Check if part1 without trailing letters matches part2 (spelled letters + email)
         // "saeedinsteri" vs "saeedinster" - part1 has extra trailing letter
         else if (part1.length > part2Clean.length && part1.startsWith(part2Clean.substring(0, 4))) {
