@@ -206,6 +206,8 @@ const corsOptions = {
     // Allowed origins - STRICT MATCHING (no .includes() to prevent subdomain attacks)
     const allowedOrigins = [
       LOVABLE_FRONTEND_URL,
+      'https://retroactiveai.com',
+      'https://www.retroactiveai.com',
       'http://localhost:5173',  // Lovable local dev
       'http://localhost:3000',  // Local testing
       'http://127.0.0.1:5173',
