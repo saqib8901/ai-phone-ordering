@@ -27,9 +27,9 @@ const BEHIND_SCENES = [
 ];
 
 export function ConversationShowcase() {
-  const sectionRef     = useRef<HTMLDivElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const timerIds       = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const sectionRef      = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const timerIds        = useRef<ReturnType<typeof setTimeout>[]>([]);
   const hasStarted     = useRef(false); // use ref so observer effect stays stable
 
   const [visibleCount,   setVisibleCount]   = useState(0);
@@ -91,9 +91,10 @@ export function ConversationShowcase() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // intentionally empty — we want this to run once on mount only
 
-  // Auto-scroll chat to bottom as messages arrive
+  // Scroll only within the chat container — never the whole page
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatContainerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [visibleCount, typing]);
 
   const handleReplay = () => {
@@ -134,7 +135,7 @@ export function ConversationShowcase() {
               </div>
 
               {/* Messages */}
-              <div className="p-4 md:p-5 space-y-3 h-[380px] overflow-y-auto scroll-smooth">
+              <div ref={chatContainerRef} className="p-4 md:p-5 space-y-3 h-[380px] overflow-y-auto">
                 {SCRIPT.slice(0, visibleCount).map((msg, i) => (
                   <div
                     key={i}
@@ -178,7 +179,6 @@ export function ConversationShowcase() {
                   </div>
                 )}
 
-                <div ref={messagesEndRef} />
               </div>
 
               {/* Replay */}
