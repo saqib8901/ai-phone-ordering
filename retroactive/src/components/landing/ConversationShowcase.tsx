@@ -16,82 +16,90 @@ const SCRIPT: Message[] = [
   { role: 'ai',       text: "1234 Oak Street, Apt 5B. Your total with delivery is $36.97. Estimated delivery: 35 minutes. I'll send a confirmation text!", time: '0:40' },
 ];
 
-// ms delay before each message appears (index into SCRIPT)
-const MESSAGE_DELAYS = [400, 1600, 2800, 4600, 6400, 8000, 9600, 11200, 13000, 14800];
+// ms after animation start when each message appears
+const MESSAGE_DELAYS = [800, 2000, 3400, 5200, 7000, 8800, 10400, 12000, 13800, 15600];
 
 const BEHIND_SCENES = [
-  { icon: ShoppingCart, text: 'Order created in POS system',     triggerAfter: 5 },
-  { icon: CreditCard,  text: 'Payment processed: $36.97',        triggerAfter: 7 },
-  { icon: Printer,     text: 'Ticket printed in kitchen',        triggerAfter: 8 },
-  { icon: CheckCircle, text: 'SMS confirmation sent to customer', triggerAfter: 9 },
+  { icon: ShoppingCart, text: 'Order created in POS system',      triggerAfter: 5 },
+  { icon: CreditCard,   text: 'Payment processed: $36.97',        triggerAfter: 7 },
+  { icon: Printer,      text: 'Ticket printed in kitchen',        triggerAfter: 8 },
+  { icon: CheckCircle,  text: 'SMS confirmation sent to customer', triggerAfter: 9 },
 ];
 
 export function ConversationShowcase() {
-  const sectionRef    = useRef<HTMLDivElement>(null);
+  const sectionRef     = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const timeoutIds    = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const timerIds       = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const hasStarted     = useRef(false); // use ref so observer effect stays stable
 
-  const [visibleMessages, setVisibleMessages] = useState<number>(0);
-  const [typing, setTyping] = useState(false);
-  const [visibleBehind, setVisibleBehind] = useState<number[]>([]);
-  const [started, setStarted] = useState(false);
-  const [done, setDone] = useState(false);
+  const [visibleCount,   setVisibleCount]   = useState(0);
+  const [typing,         setTyping]         = useState(false);
+  const [visibleBehind,  setVisibleBehind]  = useState<number[]>([]);
+  const [done,           setDone]           = useState(false);
 
-  const clearAll = useCallback(() => {
-    timeoutIds.current.forEach(clearTimeout);
-    timeoutIds.current = [];
+  const stopAll = useCallback(() => {
+    timerIds.current.forEach(clearTimeout);
+    timerIds.current = [];
   }, []);
 
   const runAnimation = useCallback(() => {
-    clearAll();
-    setVisibleMessages(0);
+    stopAll();
+    setVisibleCount(0);
     setVisibleBehind([]);
     setTyping(false);
     setDone(false);
-    setStarted(true);
 
     SCRIPT.forEach((msg, i) => {
-      // Show typing indicator before AI message
+      const delay = MESSAGE_DELAYS[i];
+
+      // Show typing indicator 900 ms before each AI message
       if (msg.role === 'ai') {
-        const t1 = setTimeout(() => setTyping(true), MESSAGE_DELAYS[i] - 900);
-        timeoutIds.current.push(t1);
+        const t1 = setTimeout(() => setTyping(true), Math.max(0, delay - 900));
+        timerIds.current.push(t1);
       }
+
       const t2 = setTimeout(() => {
         setTyping(false);
-        setVisibleMessages(i + 1);
+        setVisibleCount(i + 1);
         if (i === SCRIPT.length - 1) setDone(true);
-      }, MESSAGE_DELAYS[i]);
-      timeoutIds.current.push(t2);
+      }, delay);
+      timerIds.current.push(t2);
     });
 
     BEHIND_SCENES.forEach((item, bi) => {
-      const triggerDelay = MESSAGE_DELAYS[item.triggerAfter] + 300;
       const t = setTimeout(() => {
         setVisibleBehind(prev => [...prev, bi]);
-      }, triggerDelay);
-      timeoutIds.current.push(t);
+      }, MESSAGE_DELAYS[item.triggerAfter] + 400);
+      timerIds.current.push(t);
     });
-  }, [clearAll]);
+  }, [stopAll]);
 
-  // Trigger when scrolled into view (once)
+  // Trigger once when section enters viewport — stable effect (no deps that change)
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !started) {
+        if (entries[0].isIntersecting && !hasStarted.current) {
+          hasStarted.current = true;
           runAnimation();
-          observer.disconnect();
         }
       },
-      { threshold: 0.25 }
+      { threshold: 0.1 }
     );
-    if (sectionRef.current) observer.observe(sectionRef.current);
-    return () => { observer.disconnect(); clearAll(); };
-  }, [started, runAnimation, clearAll]);
 
-  // Auto-scroll chat to bottom
+    if (sectionRef.current) observer.observe(sectionRef.current);
+    return () => { observer.disconnect(); stopAll(); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // intentionally empty — we want this to run once on mount only
+
+  // Auto-scroll chat to bottom as messages arrive
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [visibleMessages, typing]);
+  }, [visibleCount, typing]);
+
+  const handleReplay = () => {
+    hasStarted.current = true; // already started, just replay
+    runAnimation();
+  };
 
   return (
     <section ref={sectionRef} className="py-20 md:py-28 bg-background">
@@ -127,7 +135,7 @@ export function ConversationShowcase() {
 
               {/* Messages */}
               <div className="p-4 md:p-5 space-y-3 h-[380px] overflow-y-auto scroll-smooth">
-                {SCRIPT.slice(0, visibleMessages).map((msg, i) => (
+                {SCRIPT.slice(0, visibleCount).map((msg, i) => (
                   <div
                     key={i}
                     className="flex gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-300"
@@ -173,11 +181,11 @@ export function ConversationShowcase() {
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Replay button */}
+              {/* Replay */}
               {done && (
                 <div className="px-5 py-3 border-t border-border bg-muted/30 flex justify-center animate-in fade-in duration-500">
                   <button
-                    onClick={runAnimation}
+                    onClick={handleReplay}
                     className="flex items-center gap-2 text-xs text-muted-foreground hover:text-primary transition-colors font-medium"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -195,30 +203,31 @@ export function ConversationShowcase() {
               While the AI handles the call, here's what happens automatically:
             </p>
             <div className="space-y-4">
-              {BEHIND_SCENES.map((item, i) => (
-                <div
-                  key={i}
-                  className={`flex items-start gap-3 bg-card rounded-xl p-4 border shadow-natural transition-all duration-500 ${
-                    visibleBehind.includes(i)
-                      ? 'border-primary/30 opacity-100 translate-y-0'
-                      : 'border-border/30 opacity-30 translate-y-1'
-                  }`}
-                >
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors duration-500 ${
-                    visibleBehind.includes(i) ? 'bg-primary/10' : 'bg-muted'
-                  }`}>
-                    <item.icon className={`w-5 h-5 transition-colors duration-500 ${
-                      visibleBehind.includes(i) ? 'text-primary' : 'text-muted-foreground'
-                    }`} />
+              {BEHIND_SCENES.map((item, i) => {
+                const active = visibleBehind.includes(i);
+                return (
+                  <div
+                    key={i}
+                    className={`flex items-start gap-3 bg-card rounded-xl p-4 border shadow-natural transition-all duration-500 ${
+                      active ? 'border-primary/30 opacity-100' : 'border-border/30 opacity-30'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors duration-500 ${
+                      active ? 'bg-primary/10' : 'bg-muted'
+                    }`}>
+                      <item.icon className={`w-5 h-5 transition-colors duration-500 ${
+                        active ? 'text-primary' : 'text-muted-foreground'
+                      }`} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-foreground">{item.text}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {active ? `at ${SCRIPT[item.triggerAfter].time}` : 'pending...'}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{item.text}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {visibleBehind.includes(i) ? `at ${SCRIPT[item.triggerAfter].time}` : 'pending...'}
-                    </p>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
