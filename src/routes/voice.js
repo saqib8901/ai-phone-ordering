@@ -1501,13 +1501,39 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     // Not done — say the AI reply and keep gathering.
     // Use specialized gather based on what Sakki is currently collecting.
     const sd = session.sakkiFlow?.collectedData || {};
+    const sakkiCollectingEmail = sd.phone && !sd.email;
+    const sakkiCollectingPhone = sd.first_name && sd.last_name && !sd.phone;
+
+    // Stop Deepgram once email has been collected
+    if (session.deepgramStreamActive && sd.email) {
+      session.deepgramStreamActive = false;
+      console.log(`[Sakki] Deepgram stream ended — email collected`);
+    }
+
+    // Start Deepgram stream when entering email collection step
+    if (sakkiCollectingEmail && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
+      const baseUrl = process.env.BASE_URL || `https://${req.get('host')}`;
+      const wsUrl = baseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
+      const streamUrl = `${wsUrl}/media-stream`;
+
+      registerStreamCallback(callSid, (transcript) => {
+        console.log(`[Sakki] Deepgram email transcription: "${transcript}"`);
+        session.deepgramEmailTranscript = transcript;
+      });
+
+      const startElement = twiml.start();
+      startElement.stream({ name: 'deepgram-email', url: streamUrl, track: 'inbound' });
+      session.deepgramStreamActive = true;
+      console.log(`[Sakki] Started Deepgram stream for email collection on call ${callSid}`);
+    }
+
     let sakkiGatherOpts;
-    if (sd.first_name && sd.last_name && !sd.phone) {
-      sakkiGatherOpts = gatherPhoneOpts(session);      // phone number step
-    } else if (sd.phone && !sd.email) {
-      sakkiGatherOpts = gatherEmailOpts(session);      // email spelling step
+    if (sakkiCollectingPhone) {
+      sakkiGatherOpts = gatherPhoneOpts(session);
+    } else if (sakkiCollectingEmail) {
+      sakkiGatherOpts = gatherEmailOpts(session);
     } else {
-      sakkiGatherOpts = gatherCPAOpts(session);        // all other steps
+      sakkiGatherOpts = gatherCPAOpts(session);
     }
     const gather = twiml.gather(sakkiGatherOpts);
     await sayWithElevenLabs(gather, reply, { session, callSid });

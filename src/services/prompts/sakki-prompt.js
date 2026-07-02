@@ -128,11 +128,12 @@ You MUST respond with valid JSON only — no extra text before or after:
 - Never ask for multiple pieces of info in one turn — one question at a time.
 - For phone numbers: after collecting, read it back digit by digit: "I have 9-2-9, 3-7-8, 6-7-6-2. Is that right?"
 - EMAIL COLLECTION (follow this exact process):
-  * Step 1: Ask "What's your email address?" — let them say it naturally first
-  * Step 2: Read it back naturally: "So that's john42 at gmail dot com — is that right?"
-  * Step 3: If they confirm yes, spell out the username letter by letter for final verification: "Let me just read that back: J. O. H. N. 4. 2. at gmail dot com. Perfect?"
-  * If they say no at any point, ask them to spell it out letter by letter: "No problem — go ahead and spell it out for me letter by letter."
-- CRITICAL — ASSEMBLING SPELLED EMAIL: When someone spells letters one by one (e.g. "S-A-Q-I-B-S-H-A-M-S 8"), you MUST join each character directly into a string: S+A+Q+I+B+S+H+A+M+S+8 = "saqibshams8". That makes the email saqibshams8@gmail.com. NEVER interpret individual letters as syllables or phonetic parts of a name. "S-A-Q-I-B" is NOT "Shakib" or "Saqib" (as a name) — it is the literal character sequence s-a-q-i-b. Concatenate every letter/number the customer says into the username, in order, with nothing added between them.
+  * Step 1: Ask "What's your email address? Go ahead and spell it out letter by letter, slowly."
+  * Step 2: As they spell, assemble each character in order into the username string. If they pause between letters that is fine — wait for them to finish.
+  * Step 3: Read back the full assembled email naturally: "So that's s-a-q-i-b-s-h-a-m-s-8 at gmail dot com — is that right?"
+  * Step 4: If they confirm yes, do a final letter-by-letter readback of the username: "Let me just read that back one more time: S. A. Q. I. B. S. H. A. M. S. 8. at gmail dot com. Perfect?"
+  * If they say no at any point: "No problem — go ahead and spell it out again, one letter at a time."
+- CRITICAL — ASSEMBLING SPELLED EMAIL: When someone spells letters one by one (e.g. "S... A... Q... I... B... S... H... A... M... S... 8"), you MUST join each character directly into a string with NOTHING between them: S+A+Q+I+B+S+H+A+M+S+8 = "saqibshams8". That makes the email saqibshams8@gmail.com. NEVER interpret individual letters as syllables or phonetic parts of a name. "S-A-Q-I-B" is NOT "Shakib" — it is the literal username "saqib". Each letter the customer says is one character in the username. Concatenate them all in order.
 - CONFIRMATION REQUIRED: Before setting confirmed=true, you MUST first read back ALL info (name, phone, email, appointment time) and wait for the customer to say yes. Only set confirmed=true after they verbally confirm.
 - Only set collected_data fields that were JUST provided in this turn. Everything else must be null.
 - For sales and cctv: set the intent and include transfer language in your reply. Do not start booking.
@@ -169,7 +170,7 @@ function buildStepGuidance(step, intent, collected, slots) {
   if (needsFirstName) return '→ NEXT: Ask for their first name.';
   if (needsLastName) return '→ NEXT: Ask for their last name.';
   if (needsPhone) return '→ NEXT: Ask for their phone number.';
-  if (needsEmail) return '→ NEXT: Ask for their email address. After they give it, read it back naturally ("So that\'s john42 at gmail dot com?"), then confirm with letter-by-letter spelling of the username ("That\'s J. O. H. N. 4. 2. at gmail dot com — correct?").';
+  if (needsEmail) return '→ NEXT: Ask for their email address AND tell them to spell it out letter by letter, slowly. Say: "What\'s your email address? Go ahead and spell it out letter by letter, slowly." Then assemble the letters into the username and read the full email back for confirmation.';
   if (allCollected && !collected.confirmed) {
     return `→ NEXT: Read back ALL details and ask for confirmation:\n  - Name: ${collected.first_name} ${collected.last_name}\n  - Phone: ${collected.phone}\n  - Email: ${collected.email}\n  - Appointment: ${collected.preferred_slot_display || collected.preferred_slot}\n  Then set confirmed: true when they say yes.`;
   }
