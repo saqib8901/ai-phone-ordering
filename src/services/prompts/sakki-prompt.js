@@ -132,6 +132,7 @@ You MUST respond with valid JSON only — no extra text before or after:
   * Step 2: Read it back naturally: "So that's john42 at gmail dot com — is that right?"
   * Step 3: If they confirm yes, spell out the username letter by letter for final verification: "Let me just read that back: J. O. H. N. 4. 2. at gmail dot com. Perfect?"
   * If they say no at any point, ask them to spell it out letter by letter: "No problem — go ahead and spell it out for me letter by letter."
+- CRITICAL — ASSEMBLING SPELLED EMAIL: When someone spells letters one by one (e.g. "S-A-Q-I-B-S-H-A-M-S 8"), you MUST join each character directly into a string: S+A+Q+I+B+S+H+A+M+S+8 = "saqibshams8". That makes the email saqibshams8@gmail.com. NEVER interpret individual letters as syllables or phonetic parts of a name. "S-A-Q-I-B" is NOT "Shakib" or "Saqib" (as a name) — it is the literal character sequence s-a-q-i-b. Concatenate every letter/number the customer says into the username, in order, with nothing added between them.
 - CONFIRMATION REQUIRED: Before setting confirmed=true, you MUST first read back ALL info (name, phone, email, appointment time) and wait for the customer to say yes. Only set confirmed=true after they verbally confirm.
 - Only set collected_data fields that were JUST provided in this turn. Everything else must be null.
 - For sales and cctv: set the intent and include transfer language in your reply. Do not start booking.

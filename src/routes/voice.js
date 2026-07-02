@@ -1382,8 +1382,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   // Handle timeout
   if (result?.timeout) {
     const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    // Prompt the caller to repeat so the gather stays alive (prevents silent timeout cascade)
     const hedge = (isCPAAgent || isSakkiAgent)
-      ? "One moment please, I'm processing that."
+      ? "Sorry about that — could you say that one more time for me?"
       : repairLine();
     await sayWithElevenLabs(gather, hedge, { session, callSid });
 
@@ -1497,8 +1498,18 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       return res.type('text/xml').send(twiml.toString());
     }
 
-    // Not done — say the AI reply and keep gathering
-    const gather = twiml.gather(gatherCPAOpts(session));
+    // Not done — say the AI reply and keep gathering.
+    // Use specialized gather based on what Sakki is currently collecting.
+    const sd = session.sakkiFlow?.collectedData || {};
+    let sakkiGatherOpts;
+    if (sd.first_name && sd.last_name && !sd.phone) {
+      sakkiGatherOpts = gatherPhoneOpts(session);      // phone number step
+    } else if (sd.phone && !sd.email) {
+      sakkiGatherOpts = gatherEmailOpts(session);      // email spelling step
+    } else {
+      sakkiGatherOpts = gatherCPAOpts(session);        // all other steps
+    }
+    const gather = twiml.gather(sakkiGatherOpts);
     await sayWithElevenLabs(gather, reply, { session, callSid });
     twiml.redirect('/twilio/assistant');
 
