@@ -346,8 +346,10 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
             return;
           }
 
-          // Try recording without callback first to isolate the issue
-          const recording = await twilioClient.calls(callSid).recordings.create();
+          const recording = await twilioClient.calls(callSid).recordings.create({
+            recordingStatusCallback: `${recordingBaseUrl}/twilio/recording-complete`,
+            recordingStatusCallbackMethod: 'POST',
+          });
           console.log(`[Recording] Started for call ${callSid}: ${recording.sid}`);
           session.recordingSid = recording.sid;
         } catch (err) {
