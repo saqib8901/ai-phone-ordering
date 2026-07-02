@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Phone, Clock, Copy, Check, User, Bot, X } from 'lucide-react';
+import { Phone, Clock, Copy, Check, User, Bot, Mic } from 'lucide-react';
+
+const API_BASE = 'https://ai-phone-ordering-tv3y.onrender.com';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -131,6 +133,26 @@ export function TranscriptModal({ call, open, onClose }: TranscriptModalProps) {
               </p>
             </div>
           </div>
+
+          {/* Recording Player */}
+          {call.recordingUrl && (
+            <div className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg border">
+              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                <Mic className="w-4 h-4 text-primary" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-medium text-muted-foreground mb-1">Call Recording</p>
+                <audio
+                  controls
+                  className="w-full h-8"
+                  src={`${API_BASE}/twilio/recordings/${call.callSid}?format=mp3`}
+                  preload="none"
+                >
+                  Your browser does not support audio playback.
+                </audio>
+              </div>
+            </div>
+          )}
 
           {/* Transcript Chat */}
           <div className="flex-1 overflow-hidden">

@@ -143,6 +143,8 @@ export interface Call {
   created_at: string;
   updated_at?: string;
   tenant_id?: number;
+  recordingUrl?: string | null;
+  recordingSid?: string | null;
   // Additional fields from backend
   sttConfidence?: number;
   clarificationCount?: number;
@@ -175,6 +177,8 @@ interface RawCall {
   escalationReason?: string | null;
   createdAt: number;
   updatedAt?: number;
+  recordingUrl?: string | null;
+  recordingSid?: string | null;
 }
 
 // Convert timestamp to ISO string, handling both seconds and milliseconds
@@ -225,6 +229,8 @@ function normalizeRawCall(raw: any): RawCall {
     escalationReason: raw.escalationReason || raw.escalation_reason || null,
     createdAt: raw.createdAt || raw.created_at,
     updatedAt: raw.updatedAt || raw.updated_at,
+    recordingUrl: raw.recordingUrl || raw.recording_url || null,
+    recordingSid: raw.recordingSid || raw.recording_sid || null,
   };
 }
 
@@ -256,6 +262,8 @@ function transformCall(raw: RawCall): Call {
     confusionCount: raw.confusionCount,
     escalated: raw.escalated,
     escalationReason: raw.escalationReason,
+    recordingUrl: raw.recordingUrl,
+    recordingSid: raw.recordingSid,
   };
 }
 

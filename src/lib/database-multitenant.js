@@ -774,9 +774,11 @@ module.exports = {
   // Call logs (multi-tenant queries)
   getCallLogsByTenant: (tenantId) => {
     const stmt = db.prepare(`
-      SELECT * FROM call_logs
-      WHERE tenant_id = ?
-      ORDER BY created_at DESC
+      SELECT cl.*, cr.recording_url, cr.recording_sid
+      FROM call_logs cl
+      LEFT JOIN call_recordings cr ON cl.call_sid = cr.call_sid
+      WHERE cl.tenant_id = ?
+      ORDER BY cl.created_at DESC
       LIMIT 1000
     `);
     return stmt.all(tenantId).map(row => ({
@@ -798,7 +800,9 @@ module.exports = {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       isTestCall: Boolean(row.is_test_call),
-      agentTemplateUsed: row.agent_template_used
+      agentTemplateUsed: row.agent_template_used,
+      recordingUrl: row.recording_url || null,
+      recordingSid: row.recording_sid || null,
     }));
   },
   // Menu items (multi-tenant queries)
