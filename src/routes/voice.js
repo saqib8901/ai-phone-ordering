@@ -23,6 +23,8 @@ const callLogger = require('../services/call-logger');
 const { stateMachine, STATES } = require('../lib/call-state-machine');
 const { escalateCall, detectManualEscalation } = require('../lib/escalation');
 
+const { isWithinBusinessHours } = require('../services/google-calendar');
+
 // NEW: Import enhanced backend systems
 const { ConversationStateMachine } = require('../lib/conversation-state');
 const { getCachedResponse, setCachedResponse } = require('../lib/response-cache');
@@ -280,13 +282,21 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Configure gather options based on agent template
   const isCPATemplate = agentTemplateKey === 'cpa';
   const isSakkiTemplate = agentTemplateKey === 'sakki';
+
+  // During business hours, forward Sakki calls straight to the real shop — no AI
+  if (isSakkiTemplate && isWithinBusinessHours()) {
+    console.log(`[Voice] Sakki — business hours, forwarding to shop number`);
+    twiml.dial('+15162931609');
+    return res.type('text/xml').send(twiml.toString());
+  }
+
   const gather = twiml.gather({
     input: 'speech',
     action: '/twilio/assistant',
     method: 'POST',
     timeout: (isCPATemplate || isSakkiTemplate) ? 8 : 5,
     language: 'en-US',
-    speechTimeout: (isCPATemplate || isSakkiTemplate) ? 3 : 'auto',
+    speechTimeout: isCPATemplate ? 3 : isSakkiTemplate ? 2 : 'auto',
     bargeIn: !(isCPATemplate || isSakkiTemplate),
     hints: isSakkiTemplate
       ? 'appointment, computer, laptop, phone, screen, repair, sales, security, camera, IT, help'
@@ -813,20 +823,6 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     if (needsCalendar) {
       console.log('[CPA] Lazy-loading calendar (appointment keywords detected)');
       await cpaFlowHandler.checkCalendarAvailability(session);
-    }
-  }
-
-  // === Sakki Agent - Initialize flow and LAZY-LOAD calendar ===
-  if (isSakkiAgent) {
-    const sakkiHandler = require('../lib/sakki-flow-handler');
-    sakkiHandler.initializeSakkiFlow(session);
-
-    const needsCalendar = !session.sakkiFlow?.slotsLoaded &&
-      /\b(appointment|schedule|book|available|earliest|repair|fix|service|help|time|day|when|monday|tuesday|wednesday|thursday|friday|saturday|morning|afternoon|today|tomorrow|next week)\b/i.test(speech);
-
-    if (needsCalendar) {
-      console.log('[Sakki] Lazy-loading calendar (service/appointment keywords detected)');
-      await sakkiHandler.checkSakkiCalendar(session);
     }
   }
 
@@ -1489,7 +1485,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === Sakki Agent - Handle appointment booking and transfers ===
+  // === Sakki Agent - Transfers only (walk-in receptionist, no booking) ===
   if (isSakkiAgent) {
     const { handleSakkiCall } = require('../lib/sakki-flow-handler');
     const done = await handleSakkiCall(twiml, session, callSid, parsed.data);
@@ -1500,44 +1496,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
       return res.type('text/xml').send(twiml.toString());
     }
 
-    // Not done — say the AI reply and keep gathering.
-    // Use specialized gather based on what Sakki is currently collecting.
-    const sd = session.sakkiFlow?.collectedData || {};
-    const sakkiCollectingEmail = sd.phone && !sd.email;
-    const sakkiCollectingPhone = sd.first_name && sd.last_name && !sd.phone;
-
-    // Stop Deepgram once email has been collected
-    if (session.deepgramStreamActive && sd.email) {
-      session.deepgramStreamActive = false;
-      console.log(`[Sakki] Deepgram stream ended — email collected`);
-    }
-
-    // Start Deepgram stream when entering email collection step
-    if (sakkiCollectingEmail && USE_DEEPGRAM_FOR_EMAIL && !session.deepgramStreamActive) {
-      const baseUrl = process.env.BASE_URL || `https://${req.get('host')}`;
-      const wsUrl = baseUrl.replace('https://', 'wss://').replace('http://', 'ws://');
-      const streamUrl = `${wsUrl}/media-stream`;
-
-      registerStreamCallback(callSid, (transcript) => {
-        console.log(`[Sakki] Deepgram email transcription: "${transcript}"`);
-        session.deepgramEmailTranscript = transcript;
-      });
-
-      const startElement = twiml.start();
-      startElement.stream({ name: 'deepgram-email', url: streamUrl, track: 'inbound' });
-      session.deepgramStreamActive = true;
-      console.log(`[Sakki] Started Deepgram stream for email collection on call ${callSid}`);
-    }
-
-    let sakkiGatherOpts;
-    if (sakkiCollectingPhone) {
-      sakkiGatherOpts = gatherPhoneOpts(session);
-    } else if (sakkiCollectingEmail) {
-      sakkiGatherOpts = gatherEmailOpts(session);
-    } else {
-      sakkiGatherOpts = gatherCPAOpts(session);
-    }
-    const gather = twiml.gather(sakkiGatherOpts);
+    // Not done — speak reply and keep listening
+    const gather = twiml.gather(gatherCPAOpts(session));
     await sayWithElevenLabs(gather, reply, { session, callSid });
     twiml.redirect('/twilio/assistant');
 

@@ -474,8 +474,7 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
       : conversationHistory.slice(-historyLimit);
     messages.push(...recentHistory);
 
-    // Sakki needs more tokens: larger JSON structure (collected_data has 8 fields)
-    const maxTokens = agentKey === 'sakki' ? 300 : 150;
+    const maxTokens = agentKey === 'sakki' ? 120 : 150;
 
     const completion = await openai.chat.completions.create({
       model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
