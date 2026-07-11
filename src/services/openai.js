@@ -568,11 +568,50 @@ async function generateTTS(text, callSid, audioDir) {
   }
 }
 
+/**
+ * Generate a short summary of a completed call from its message history.
+ * @param {Array<{role: string, content: string}>} messages
+ * @returns {Promise<string|null>}
+ */
+async function generateCallSummary(messages) {
+  if (!openai || !messages || messages.length === 0) return null;
+
+  const transcript = messages
+    .filter(m => m.role === 'user' || m.role === 'assistant')
+    .map(m => `${m.role === 'user' ? 'Caller' : 'AI'}: ${m.content}`)
+    .join('\n');
+
+  if (!transcript.trim()) return null;
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: 'gpt-4o-mini',
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a call summary assistant. Given a phone call transcript between a caller and an AI receptionist, write a concise 2–3 sentence summary of: (1) what the caller was calling about, (2) what specific issue or question they described, and (3) what the AI recommended. Be specific. No filler.',
+        },
+        {
+          role: 'user',
+          content: `Summarize this call:\n\n${transcript}`,
+        },
+      ],
+      max_tokens: 150,
+      temperature: 0.3,
+    });
+    return response.choices[0]?.message?.content?.trim() || null;
+  } catch (err) {
+    console.error('[OpenAI] generateCallSummary error:', err.message);
+    return null;
+  }
+}
+
 module.exports = {
   isConfigured,
   getSystemPrompt,
   getCompletion,
   parseResponse,
   parseFlexibleResponse, // NEW: Hybrid AI response parsing
-  generateTTS
+  generateTTS,
+  generateCallSummary,
 };

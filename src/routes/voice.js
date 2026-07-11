@@ -14,7 +14,7 @@ const { gatherOpts, gatherCPAOpts, gatherPhoneOpts, gatherEmailOpts, gatherMessa
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
-const { getCompletion, parseResponse, parseFlexibleResponse, isConfigured: isOpenAIConfigured } = require('../services/openai');
+const { getCompletion, parseResponse, parseFlexibleResponse, isConfigured: isOpenAIConfigured, generateCallSummary } = require('../services/openai');
 const { createOrder, formatMoney } = require('../services/square');
 const { computeOrderTotalCents } = require('../lib/pricing');
 const { rememberCustomer, maybeReturningGreeting } = require('../lib/customers');
@@ -1693,6 +1693,37 @@ router.post('/status', twilioWebhookAuth, async (req, res) => {
       const finalStatus = callStatus === 'completed' ? 'completed' : 'failed';
       const session = getSession(callSid);
       callLogger.endCall(callSid, finalStatus, null, false, null, session);
+
+      // Send call summary email for Sakki after-hours calls
+      if (callStatus === 'completed' && session) {
+        const agentKey = session.tenant?.agent_template_key || session.tenantSettings?.agent_template_key;
+        if (agentKey === 'sakki') {
+          const notifyEmail = session.tenant?.email || session.tenantSettings?.email || process.env.SAKKI_NOTIFY_EMAIL;
+          const messages = session.messages || [];
+          if (notifyEmail && messages.length > 0) {
+            (async () => {
+              try {
+                const summary = await generateCallSummary(messages);
+                if (summary) {
+                  await emailService.sendCallSummaryEmail({
+                    to: notifyEmail,
+                    callerPhone: session.customerPhone || 'Unknown',
+                    duration: callDuration,
+                    summary,
+                    callSid,
+                    businessName: 'Sakki Computers & Security',
+                  });
+                }
+              } catch (err) {
+                console.error('[Sakki] Call summary email failed:', err.message);
+              }
+            })();
+          } else {
+            console.log(`[Sakki] Skipping summary email — notifyEmail=${notifyEmail}, messages=${messages.length}`);
+          }
+        }
+      }
+
       stateMachine.cleanup(callSid);
     }
     // Clean up any Deepgram stream for this call

@@ -138,6 +138,94 @@ class EmailService {
     }
   }
 
+  /**
+   * Send a post-call summary email to the business owner.
+   */
+  async sendCallSummaryEmail({ to, callerPhone, duration, summary, businessName = 'Sakki Computers & Security', callSid }) {
+    if (!this.isEnabled) {
+      console.warn('[Email] Cannot send call summary — email not configured');
+      return { success: false, error: 'Email not configured' };
+    }
+
+    const durationStr = duration
+      ? `${Math.floor(duration / 60)}m ${duration % 60}s`
+      : 'Unknown';
+
+    const timestamp = new Date().toLocaleString('en-US', {
+      timeZone: 'America/New_York',
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <style>
+          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; }
+          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+          .header { background: #1a1a2e; color: white; padding: 20px 24px; border-radius: 8px 8px 0 0; }
+          .header h2 { margin: 0 0 4px; font-size: 20px; }
+          .header p { margin: 0; opacity: 0.7; font-size: 13px; }
+          .body { background: #f9f9fb; border: 1px solid #e0e0e0; border-top: none; padding: 24px; border-radius: 0 0 8px 8px; }
+          .meta { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+          .meta-item { background: white; border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px 16px; flex: 1; min-width: 120px; }
+          .meta-item label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #888; margin-bottom: 2px; }
+          .meta-item span { font-weight: 600; font-size: 15px; }
+          .summary-box { background: white; border-left: 4px solid #4f46e5; border-radius: 0 6px 6px 0; padding: 16px 18px; margin-top: 4px; }
+          .summary-box h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; color: #4f46e5; }
+          .summary-box p { margin: 0; font-size: 15px; line-height: 1.6; }
+          .footer { text-align: center; padding: 16px; font-size: 12px; color: #999; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <h2>New Call &mdash; ${businessName}</h2>
+            <p>${timestamp} EST</p>
+          </div>
+          <div class="body">
+            <div class="meta">
+              <div class="meta-item">
+                <label>Caller</label>
+                <span>${callerPhone}</span>
+              </div>
+              <div class="meta-item">
+                <label>Duration</label>
+                <span>${durationStr}</span>
+              </div>
+            </div>
+            <div class="summary-box">
+              <h3>Call Summary</h3>
+              <p>${summary || 'No summary available.'}</p>
+            </div>
+          </div>
+          <div class="footer">Sent by your AI receptionist &middot; Call ID: ${callSid || 'N/A'}</div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    try {
+      const info = await this.transporter.sendMail({
+        from: `"${businessName} AI Receptionist" <${process.env.SMTP_USER}>`,
+        to,
+        subject: `New call from ${callerPhone} — ${businessName}`,
+        html,
+      });
+      console.log(`[Email] Call summary sent to ${to}:`, info.messageId);
+      return { success: true, messageId: info.messageId };
+    } catch (err) {
+      console.error('[Email] sendCallSummaryEmail error:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
   // Test email configuration
   async testConnection() {
     if (!this.isEnabled) {
