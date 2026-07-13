@@ -284,11 +284,12 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   const isSakkiTemplate = agentTemplateKey === 'sakki';
 
   // During business hours, forward Sakki calls straight to the real shop — no AI
-  if (isSakkiTemplate && isWithinBusinessHours()) {
-    console.log(`[Voice] Sakki — business hours, forwarding to shop number`);
-    twiml.dial('+15162931609');
-    return res.type('text/xml').send(twiml.toString());
-  }
+  // DISABLED for testing — re-enable when ready to go live
+  // if (isSakkiTemplate && isWithinBusinessHours()) {
+  //   console.log(`[Voice] Sakki — business hours, forwarding to shop number`);
+  //   twiml.dial('+15162931609');
+  //   return res.type('text/xml').send(twiml.toString());
+  // }
 
   const gather = twiml.gather({
     input: 'speech',
