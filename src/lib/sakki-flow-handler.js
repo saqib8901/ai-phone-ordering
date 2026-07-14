@@ -24,8 +24,8 @@ async function handleSakkiCall(twiml, session, callSid, aiResponse) {
 
   const { reply, intent } = aiResponse;
 
-  // Sales or CCTV — speak reply then transfer
-  if (intent === 'sales' || intent === 'cctv') {
+  // Sales or CCTV — only transfer during business hours
+  if ((intent === 'sales' || intent === 'cctv') && isWithinBusinessHours()) {
     await sayWithElevenLabs(twiml, reply, { session, callSid });
     doTransfer(twiml, intent);
     session.messages.push({ role: 'assistant', content: reply });

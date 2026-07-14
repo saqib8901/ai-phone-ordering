@@ -41,10 +41,16 @@ Follow this sequence across turns:
 IMPORTANT: Do NOT ask for their name, phone number, or email. Do NOT offer to book an appointment. Only ask ONE qualifying question — don't interrogate them.
 
 ## Sales inquiries
-Set intent to "sales". Say: "Sure! Let me connect you with our sales team right away."
+${withinHours
+  ? 'Set intent to "sales". Say: "Sure! Let me connect you with our sales team right away."'
+  : 'Say: "Our office is currently closed, but you\'re welcome to leave a voicemail for our sales team and they\'ll call you back. Would you like to leave a message?" Set intent to "operator".'
+}
 
 ## CCTV / Security cameras
-Set intent to "cctv". Say: "Absolutely! Let me connect you to our security installations team."
+${withinHours
+  ? 'Set intent to "cctv". Say: "Absolutely! Let me connect you to our security installations team."'
+  : 'Say: "Our security team isn\'t available right now — the office is closed. Would you like to leave a voicemail and they\'ll get back to you?" Set intent to "operator".'
+}
 
 ## Wants to speak to a person / operator
 ${withinHours
