@@ -288,7 +288,11 @@ async function sayWithElevenLabs(target, text, opts = {}) {
 
   try {
     const audioDir = path.join(__dirname, '../../audio-responses');
-    const audioUrl = await elevenlabs.generateSpeech(text, callSid, audioDir);
+    const agentKey = opts.session?.tenant?.agent_template_key || opts.session?.tenantSettings?.agent_template_key;
+    const voiceId = agentKey === 'sakki'
+      ? (process.env.SAKKI_ELEVENLABS_VOICE_ID || 'ZSNL4hPqCnqoMPaI4jGX')
+      : undefined;
+    const audioUrl = await elevenlabs.generateSpeech(text, callSid, audioDir, voiceId);
 
     if (audioUrl) {
       // Use full URL for Twilio

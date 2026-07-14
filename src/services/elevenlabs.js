@@ -28,15 +28,17 @@ function isConfigured() {
  * @param {string} audioDir - Directory to save audio
  * @returns {Promise<string|null>} URL path to audio file or null
  */
-async function generateSpeech(text, callSid, audioDir) {
+async function generateSpeech(text, callSid, audioDir, voiceId) {
   if (!ELEVENLABS_API_KEY) {
     console.warn('ElevenLabs API key not configured');
     return null;
   }
 
+  const activeVoiceId = voiceId || ELEVENLABS_VOICE_ID;
+
   try {
     const response = await axios.post(
-      `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}?optimize_streaming_latency=4`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${activeVoiceId}?optimize_streaming_latency=4`,
       {
         text,
         model_id: 'eleven_turbo_v2_5',
