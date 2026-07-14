@@ -12,6 +12,16 @@ if (openaiApiKey) {
   console.warn('WARNING: OPENAI_API_KEY is missing. AI features will be degraded.');
 }
 
+// Groq client — used for Sakki only (faster inference, OpenAI-compatible API)
+let groqClient = null;
+if (process.env.GROQ_API_KEY) {
+  groqClient = new OpenAI({
+    apiKey: process.env.GROQ_API_KEY,
+    baseURL: 'https://api.groq.com/openai/v1',
+  });
+  console.log('[Groq] Client initialized — Sakki calls will use Groq');
+}
+
 /**
  * Check if OpenAI is configured
  * @returns {boolean}
@@ -474,15 +484,24 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
       : conversationHistory.slice(-historyLimit);
     messages.push(...recentHistory);
 
-    const maxTokens = agentKey === 'sakki' ? 120 : 150;
+    const isSakki = agentKey === 'sakki';
+    const maxTokens = isSakki ? 80 : 150;
 
-    const completion = await openai.chat.completions.create({
-      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    // Sakki uses Groq (faster inference) if configured, otherwise falls back to OpenAI
+    const useGroq = isSakki && groqClient;
+    const client = useGroq ? groqClient : openai;
+    const model = useGroq
+      ? (process.env.GROQ_MODEL || 'llama-3.1-8b-instant')
+      : (process.env.OPENAI_MODEL || 'gpt-4o-mini');
+
+    const completion = await client.chat.completions.create({
+      model,
       temperature: 0.15,
       response_format: { type: 'json_object' },
       messages,
       max_tokens: maxTokens
     });
+    console.log(`[AI] ${useGroq ? 'Groq' : 'OpenAI'} (${model}) responded in ${Date.now() - T_START}ms`);
     return { completion, dur_ms: Date.now() - T_START };
   };
 
