@@ -102,6 +102,18 @@ db.exec(`
     FOREIGN KEY (call_sid) REFERENCES call_logs(call_sid) ON DELETE SET NULL
   );
 
+  CREATE TABLE IF NOT EXISTS call_recordings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    call_sid TEXT UNIQUE NOT NULL,
+    recording_sid TEXT NOT NULL,
+    recording_url TEXT,
+    duration INTEGER,
+    status TEXT,
+    tenant_id INTEGER,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
   CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_activity_tenant ON activity_log(tenant_id);
@@ -110,6 +122,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_appointment_requests_tenant ON appointment_requests(tenant_id);
   CREATE INDEX IF NOT EXISTS idx_appointment_requests_status ON appointment_requests(status);
   CREATE INDEX IF NOT EXISTS idx_appointment_requests_created ON appointment_requests(created_at);
+  CREATE INDEX IF NOT EXISTS idx_call_recordings_call_sid ON call_recordings(call_sid);
+  CREATE INDEX IF NOT EXISTS idx_call_recordings_tenant ON call_recordings(tenant_id);
 `);
 
 // Add tenant_id column to existing tables (migration)

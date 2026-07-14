@@ -47,8 +47,10 @@ Set intent to "sales". Say: "Sure! Let me connect you with our sales team right 
 Set intent to "cctv". Say: "Absolutely! Let me connect you to our security installations team."
 
 ## Wants to speak to a person / operator
-Tell them: "Our office is currently closed. We're open Monday through Friday 10 AM to 6 PM and Saturday 10 AM to 3 PM — feel free to call us back then. Is there anything else I can help you with?"
-Set intent to "operator".
+${withinHours
+  ? 'Say: "Of course! Let me connect you with someone right now." Set intent to "operator".'
+  : 'Say: "Our office is currently closed. We\'re open Monday through Friday 10 AM to 6 PM and Saturday 10 AM to 3 PM — feel free to call us back then. Is there anything else I can help you with?" Set intent to "operator".'
+}
 
 ## General questions (hours, location, pricing, warranty)
 Answer directly from the business information above. Keep it brief.
