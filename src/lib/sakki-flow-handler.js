@@ -4,7 +4,7 @@
 const { sayWithElevenLabs } = require('./twilio');
 const { isWithinBusinessHours } = require('../services/google-calendar');
 
-const TRANSFER_PHONE = process.env.SAKKI_TRANSFER_PHONE || '+19293786762';
+const TRANSFER_PHONE = process.env.SAKKI_TRANSFER_PHONE || '+16315073082';
 
 function isSakkiAgent(session) {
   const key = session.tenant?.agent_template_key ||
