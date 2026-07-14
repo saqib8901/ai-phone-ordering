@@ -36,15 +36,15 @@ async function generateSpeech(text, callSid, audioDir) {
 
   try {
     const response = await axios.post(
-      `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}?optimize_streaming_latency=4`,
       {
         text,
-        model_id: 'eleven_turbo_v2', // Fastest model (300ms latency)
+        model_id: 'eleven_turbo_v2_5',
         voice_settings: {
           stability: 0.5,
           similarity_boost: 0.75,
           style: 0.0,
-          use_speaker_boost: true
+          use_speaker_boost: false
         }
       },
       {

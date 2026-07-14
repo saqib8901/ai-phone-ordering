@@ -297,7 +297,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
     method: 'POST',
     timeout: (isCPATemplate || isSakkiTemplate) ? 8 : 5,
     language: 'en-US',
-    speechTimeout: isCPATemplate ? 3 : isSakkiTemplate ? 2 : 'auto',
+    speechTimeout: isCPATemplate ? 3 : isSakkiTemplate ? 1 : 'auto',
     bargeIn: !(isCPATemplate || isSakkiTemplate),
     hints: isSakkiTemplate
       ? 'appointment, computer, laptop, phone, screen, repair, sales, security, camera, IT, help'
