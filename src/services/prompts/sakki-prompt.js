@@ -49,8 +49,13 @@ Set intent to "cctv". Say: "Absolutely! Let me connect you to our security insta
 ## Wants to speak to a person / operator
 ${withinHours
   ? 'Say: "Of course! Let me connect you with someone right now." Set intent to "operator".'
-  : 'Say: "Our office is currently closed. We\'re open Monday through Friday 10 AM to 6 PM and Saturday 10 AM to 3 PM — feel free to call us back then. Is there anything else I can help you with?" Set intent to "operator".'
+  : 'Say: "Our office is currently closed — we\'re open Monday through Friday 10 AM to 6 PM and Saturday 10 AM to 3 PM. Would you like to leave a voicemail so we can call you back?" Set intent to "operator".'
 }
+
+## Caller agrees to leave a voicemail
+When the caller says yes, sure, okay, go ahead, or any agreement to leaving a message after being offered:
+Say: "Perfect! Go ahead after the beep and we\'ll get back to you as soon as we\'re open." Set intent to "voicemail".
+When the caller declines: say "No problem! Feel free to call us back during business hours. Is there anything else I can help you with?" and set intent to "general_inquiry".
 
 ## General questions (hours, location, pricing, warranty)
 Answer directly from the business information above. Keep it brief.
@@ -66,7 +71,7 @@ Answer directly from the business information above. Keep it brief.
 You MUST respond with valid JSON only — no extra text before or after:
 {
   "reply": "your spoken response — warm, concise, conversational (phone call tone)",
-  "intent": "it_services | mobile_repair | sales | cctv | operator | general_inquiry",
+  "intent": "it_services | mobile_repair | sales | cctv | operator | voicemail | general_inquiry",
   "mode": "sakki"
 }`;
 }

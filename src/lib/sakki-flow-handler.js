@@ -33,11 +33,25 @@ async function handleSakkiCall(twiml, session, callSid, aiResponse) {
     return true;
   }
 
-  // Operator — only transfer during business hours; after hours the AI reply handles it
+  // Operator — only transfer during business hours; after hours the AI offers voicemail
   if (intent === 'operator' && isWithinBusinessHours()) {
     await sayWithElevenLabs(twiml, reply, { session, callSid });
     doTransfer(twiml, 'operator_request');
     session.messages.push({ role: 'assistant', content: reply });
+    return true;
+  }
+
+  // Voicemail — caller agreed to leave a message; start recording
+  if (intent === 'voicemail') {
+    await sayWithElevenLabs(twiml, reply, { session, callSid });
+    twiml.record({
+      maxLength: 120,
+      playBeep: true,
+      action: '/twilio/voicemail-saved',
+      method: 'POST',
+    });
+    session.messages.push({ role: 'assistant', content: reply });
+    console.log(`[Sakki] Voicemail recording started for call ${callSid}`);
     return true;
   }
 

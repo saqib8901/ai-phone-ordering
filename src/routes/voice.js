@@ -1773,6 +1773,70 @@ router.post('/recording-complete', async (req, res) => {
 });
 
 /**
+ * POST /twilio/voicemail-saved
+ * Twilio calls this when a voicemail recording finishes (<Record action>)
+ */
+router.post('/voicemail-saved', async (req, res) => {
+  const callSid = req.body.CallSid;
+  const callerPhone = req.body.From || 'Unknown';
+  const recordingUrl = req.body.RecordingUrl;
+  const recordingSid = req.body.RecordingSid;
+  const recordingDuration = parseInt(req.body.RecordingDuration || '0', 10);
+
+  console.log(`[Voicemail] Received from ${callerPhone}, duration: ${recordingDuration}s, SID: ${recordingSid}`);
+
+  const dbMulti = require('../lib/database-multitenant');
+  const session = getSession(callSid);
+  const notifyEmail = session?.tenant?.email || session?.tenantSettings?.email || process.env.SAKKI_NOTIFY_EMAIL;
+
+  // Persist in call_recordings so the proxy endpoint can serve the audio
+  try {
+    const callLog = dbMulti.db.prepare(`SELECT tenant_id FROM call_logs WHERE call_sid = ? LIMIT 1`).get(callSid);
+    const tenantId = callLog ? callLog.tenant_id : (session?.tenantId || null);
+    dbMulti.db.prepare(`
+      INSERT OR REPLACE INTO call_recordings (call_sid, recording_sid, recording_url, duration, status, tenant_id, created_at)
+      VALUES (?, ?, ?, ?, 'voicemail', ?, datetime('now'))
+    `).run(callSid, recordingSid, recordingUrl, recordingDuration, tenantId);
+    console.log(`[Voicemail] Stored recording for call ${callSid}`);
+  } catch (err) {
+    console.error(`[Voicemail] Failed to store recording:`, err.message);
+  }
+
+  // Email the owner
+  if (notifyEmail && recordingUrl) {
+    const baseUrl = process.env.BASE_URL || 'https://ai-phone-ordering-tv3y.onrender.com';
+    const playbackUrl = `${baseUrl}/twilio/recordings/${callSid}`;
+    (async () => {
+      try {
+        await emailService.sendVoicemailEmail({
+          to: notifyEmail,
+          callerPhone,
+          playbackUrl,
+          duration: recordingDuration,
+          callSid,
+          businessName: 'Sakki Computers & Security',
+        });
+      } catch (err) {
+        console.error('[Voicemail] Email failed:', err.message);
+      }
+    })();
+  } else {
+    console.log(`[Voicemail] Skipping email — notifyEmail=${notifyEmail}, recordingUrl=${!!recordingUrl}`);
+  }
+
+  // End call logging and clean up session
+  callLogger.endCall(callSid, 'voicemail_left', null, false, null, session);
+  stateMachine.cleanup(callSid);
+  clearSession(callSid);
+
+  // Play a brief thank-you and hang up
+  const twiml = new twilio.twiml.VoiceResponse();
+  twiml.say({ voice: 'alice' }, "Thank you for your message. We'll get back to you soon. Goodbye!");
+  twiml.hangup();
+  res.type('text/xml').send(twiml.toString());
+});
+
+/**
  * GET /twilio/recordings/:callSid
  * Secure proxy endpoint to serve call recordings
  * Only serves recordings to authenticated requests
