@@ -1491,10 +1491,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === Sakki Agent - After-hours message taker ===
+  // === Sakki Agent - Transfers only (walk-in receptionist, no booking) ===
   if (isSakkiAgent) {
-    const { initializeSakkiFlow, handleSakkiCall } = require('../lib/sakki-flow-handler');
-    initializeSakkiFlow(session);
+    const { handleSakkiCall } = require('../lib/sakki-flow-handler');
     const done = await handleSakkiCall(twiml, session, callSid, parsed.data);
 
     if (done) {
