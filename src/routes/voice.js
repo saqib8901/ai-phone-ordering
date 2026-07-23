@@ -388,6 +388,11 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
   const twiml = new twilio.twiml.VoiceResponse();
   const session = getSession(callSid);
 
+  // Store caller phone on session so flow handlers can access it
+  if (callerNumber && !session.callerPhone) {
+    session.callerPhone = callerNumber;
+  }
+
   const log = (extra = {}) =>
     console.log(JSON.stringify({ callSid, latency_ms: Date.now() - T0, ...extra }));
 
@@ -1486,9 +1491,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
   }
 
-  // === Sakki Agent - Transfers only (walk-in receptionist, no booking) ===
+  // === Sakki Agent - After-hours message taker ===
   if (isSakkiAgent) {
-    const { handleSakkiCall } = require('../lib/sakki-flow-handler');
+    const { initializeSakkiFlow, handleSakkiCall } = require('../lib/sakki-flow-handler');
+    initializeSakkiFlow(session);
     const done = await handleSakkiCall(twiml, session, callSid, parsed.data);
 
     if (done) {

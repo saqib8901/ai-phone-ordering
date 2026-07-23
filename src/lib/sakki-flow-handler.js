@@ -1,10 +1,10 @@
 // src/lib/sakki-flow-handler.js
-// Simplified handler for Sakki Computers & Security — transfers only, no booking
+// After-hours message handler for Sakki Computers & Security
 
-const { sayWithElevenLabs } = require('./twilio');
-const { isWithinBusinessHours } = require('../services/google-calendar');
+const emailService = require('../services/email');
+const { sayWithElevenLabs, gatherCPAOpts } = require('./twilio');
 
-const TRANSFER_PHONE = process.env.SAKKI_TRANSFER_PHONE || '+19293786762';
+const BUSINESS_NAME = 'Sakki Computers & Security';
 
 function isSakkiAgent(session) {
   const key = session.tenant?.agent_template_key ||
@@ -12,50 +12,85 @@ function isSakkiAgent(session) {
   return key === 'sakki';
 }
 
-function doTransfer(twiml, reason) {
-  console.log(`[Sakki] Transferring call — reason: ${reason}`);
-  twiml.dial({ callerId: process.env.TWILIO_PHONE_NUMBER || TRANSFER_PHONE }, TRANSFER_PHONE);
+function initializeSakkiFlow(session) {
+  if (!session.sakkiFlow) {
+    session.sakkiFlow = {
+      step: 'initial',
+      collectedData: {},
+    };
+  }
 }
 
-// Called from voice.js after OpenAI returns a Sakki response.
-// Returns true if the call is fully handled (transfer/hangup). Returns false to continue the gather loop.
+function mergeCollectedData(session, newData) {
+  if (!newData) return;
+  const target = session.sakkiFlow.collectedData;
+  for (const [key, value] of Object.entries(newData)) {
+    if (value !== null && value !== undefined && value !== '') {
+      target[key] = value;
+    }
+  }
+}
+
+function getNotificationEmail(session) {
+  try {
+    const sj = session.tenantSettings?.settings_json;
+    if (sj) {
+      const parsed = typeof sj === 'string' ? JSON.parse(sj) : sj;
+      return parsed.notificationEmail || null;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function sendAfterHoursEmail(session, callSid) {
+  const { collectedData: d } = session.sakkiFlow;
+  const callerPhone = session.callerPhone || 'Unknown';
+  const notifEmail = getNotificationEmail(session);
+
+  if (!emailService.isConfigured() || !notifEmail) {
+    console.warn('[Sakki] Email not configured or no notification email — skipping');
+    return false;
+  }
+
+  try {
+    await emailService.sendAfterHoursMessage({
+      to: notifEmail,
+      callerPhone,
+      callerName: d.caller_name || 'Unknown',
+      message: d.message || '(no message left)',
+      businessName: BUSINESS_NAME,
+      callSid,
+    });
+    console.log(`[Sakki] After-hours message emailed to ${notifEmail}`);
+    return true;
+  } catch (err) {
+    console.error('[Sakki] Failed to send after-hours email:', err.message);
+    return false;
+  }
+}
+
 async function handleSakkiCall(twiml, session, callSid, aiResponse) {
   if (!aiResponse) return false;
 
-  const { reply, intent } = aiResponse;
+  const { reply, collected_data } = aiResponse;
+  mergeCollectedData(session, collected_data);
 
-  // Sales or CCTV — only transfer during business hours
-  if ((intent === 'sales' || intent === 'cctv') && isWithinBusinessHours()) {
-    await sayWithElevenLabs(twiml, reply, { session, callSid });
-    doTransfer(twiml, intent);
-    session.messages.push({ role: 'assistant', content: reply });
-    console.log(`[Sakki] ${intent} transfer initiated`);
-    return true;
-  }
+  if (collected_data?.ready_to_submit === true) {
+    await sendAfterHoursEmail(session, callSid);
 
-  // Operator — only transfer during business hours; after hours the AI offers voicemail
-  if (intent === 'operator' && isWithinBusinessHours()) {
-    await sayWithElevenLabs(twiml, reply, { session, callSid });
-    doTransfer(twiml, 'operator_request');
-    session.messages.push({ role: 'assistant', content: reply });
-    return true;
-  }
-
-  // Voicemail — caller agreed to leave a message; start recording
-  if (intent === 'voicemail') {
-    await sayWithElevenLabs(twiml, reply, { session, callSid });
-    twiml.record({
-      maxLength: 120,
-      playBeep: true,
-      action: '/twilio/voicemail-saved',
-      method: 'POST',
-    });
-    session.messages.push({ role: 'assistant', content: reply });
-    console.log(`[Sakki] Voicemail recording started for call ${callSid}`);
+    const finalReply = reply ||
+      `Your message has been passed along to the Sakki team. We'll get back to you during business hours. Have a great night!`;
+    await sayWithElevenLabs(twiml, finalReply, { session, callSid });
+    twiml.hangup();
+    session.messages.push({ role: 'assistant', content: finalReply });
     return true;
   }
 
   return false;
 }
 
-module.exports = { isSakkiAgent, handleSakkiCall };
+module.exports = {
+  isSakkiAgent,
+  initializeSakkiFlow,
+  handleSakkiCall,
+};

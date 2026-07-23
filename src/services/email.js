@@ -415,6 +415,81 @@ class EmailService {
       return { success: false, error: error.message };
     }
   }
+
+  async sendAfterHoursMessage({ to, callerPhone, callerName, message, businessName = 'Sakki Computers & Security', callSid }) {
+    if (!this.isEnabled) {
+      console.warn('[Email] Cannot send after-hours message — email not configured');
+      return { success: false, error: 'Email not configured' };
+    }
+
+    const timestamp = new Date().toLocaleString('en-US', {
+      timeZone: 'America/New_York',
+      weekday: 'short', month: 'short', day: 'numeric',
+      year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+    });
+
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <style>
+          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; }
+          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+          .header { background: #0f4c81; color: white; padding: 20px 24px; border-radius: 8px 8px 0 0; }
+          .header h2 { margin: 0 0 4px; font-size: 20px; }
+          .header p { margin: 0; opacity: 0.7; font-size: 13px; }
+          .body { background: #f9f9fb; border: 1px solid #e0e0e0; border-top: none; padding: 24px; border-radius: 0 0 8px 8px; }
+          .meta { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+          .meta-item { background: white; border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px 16px; flex: 1; min-width: 120px; }
+          .meta-item label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #888; margin-bottom: 2px; }
+          .meta-item span { font-weight: 600; font-size: 15px; }
+          .message-box { background: white; border: 1px solid #e0e0e0; border-radius: 6px; padding: 16px; margin-top: 8px; }
+          .message-box p { margin: 0; font-size: 15px; }
+          .footer { text-align: center; padding: 16px; font-size: 12px; color: #999; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header">
+            <h2>After-Hours Message &mdash; ${businessName}</h2>
+            <p>${timestamp} EST</p>
+          </div>
+          <div class="body">
+            <div class="meta">
+              <div class="meta-item">
+                <label>Caller Name</label>
+                <span>${callerName}</span>
+              </div>
+              <div class="meta-item">
+                <label>Phone Number</label>
+                <span>${callerPhone}</span>
+              </div>
+            </div>
+            <p style="margin: 0 0 8px; font-weight: 600;">Message:</p>
+            <div class="message-box">
+              <p>${message}</p>
+            </div>
+          </div>
+          <div class="footer">Sent by your AI receptionist &middot; Call ID: ${callSid || 'N/A'}</div>
+        </div>
+      </body>
+      </html>
+    `;
+
+    try {
+      const info = await this.transporter.sendMail({
+        from: `"${businessName} AI Receptionist" <${process.env.SMTP_USER}>`,
+        to,
+        subject: `After-Hours Message from ${callerName} (${callerPhone})`,
+        html,
+      });
+      console.log(`[Email] After-hours message sent to ${to}:`, info.messageId);
+      return { success: true, messageId: info.messageId };
+    } catch (err) {
+      console.error('[Email] sendAfterHoursMessage error:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
 }
 
 // Export singleton instance
