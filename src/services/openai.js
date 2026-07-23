@@ -485,7 +485,7 @@ async function getCompletion({ langName, menuCategories, order, conversationHist
     messages.push(...recentHistory);
 
     const isSakki = agentKey === 'sakki';
-    const maxTokens = isSakki ? 80 : 150;
+    const maxTokens = isSakki ? 250 : 150;
 
     // Sakki uses Groq (faster inference) if configured, otherwise falls back to OpenAI
     const useGroq = isSakki && groqClient;
