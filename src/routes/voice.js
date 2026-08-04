@@ -1171,8 +1171,10 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   MetricsCollector.recordCacheHit(callSid, false);
 
-  // === Check for order modifications ===
-  const modification = OrderModificationHandler.detectModification(speech, session.order);
+  // === Check for order modifications (restaurant/dental only) ===
+  const modification = (!isCPAAgent && !isSakkiAgent)
+    ? OrderModificationHandler.detectModification(speech, session.order)
+    : null;
   if (modification && modification.priority === 'high') {
     const modResult = OrderModificationHandler.handleModification(modification, session, convSM);
 
