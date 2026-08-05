@@ -10,7 +10,7 @@ const twilioClient = twilio(
 );
 
 const { getSession, clearSession } = require('../lib/session');
-const { gatherOpts, gatherCPAOpts, gatherPhoneOpts, gatherEmailOpts, gatherMessageOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
+const { gatherOpts, gatherCPAOpts, gatherSakkiOpts, gatherPhoneOpts, gatherEmailOpts, gatherMessageOpts, saySSML, sayWithElevenLabs } = require('../lib/twilio');
 const { detectLanguageKey, mentionsLanguageWords, isLanguageQuestion, getLanguage, LANGUAGE_OPTIONS } = require('../lib/language');
 const { H, pick, composeReply, confirmLine, repairLine, getEtaText, suggestUpsell, userSaidDone, isFollowUpQuestion } = require('../lib/hospitality');
 const { fastRoute, nextMissingSlot } = require('../lib/router');
@@ -298,7 +298,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
     timeout: (isCPATemplate || isSakkiTemplate) ? 8 : 5,
     language: 'en-US',
     speechTimeout: isCPATemplate ? 3 : isSakkiTemplate ? 1 : 'auto',
-    bargeIn: !(isCPATemplate || isSakkiTemplate),
+    bargeIn: !isCPATemplate,
     hints: isSakkiTemplate
       ? 'appointment, computer, laptop, phone, screen, repair, sales, security, camera, IT, help'
       : isCPATemplate
@@ -1387,7 +1387,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Handle timeout
   if (result?.timeout) {
-    const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    const gather = twiml.gather(isSakkiAgent ? gatherSakkiOpts(session) : isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
     // Prompt the caller to repeat so the gather stays alive (prevents silent timeout cascade)
     const hedge = (isCPAAgent || isSakkiAgent)
       ? "Sorry about that — could you say that one more time for me?"
@@ -1403,7 +1403,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Handle error
   if (result?.error) {
-    const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    const gather = twiml.gather(isSakkiAgent ? gatherSakkiOpts(session) : isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
     const errorReply = (isCPAAgent || isSakkiAgent)
       ? "I didn't quite catch that. Could you repeat it?"
       : "I'm having a bit of trouble. Could you repeat that?";
@@ -1422,7 +1422,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   if (!parsed.success) {
     MetricsCollector.recordOpenAILatency(callSid, openaiLatency, false, 'parse_error');
-    const gather = twiml.gather((isCPAAgent || isSakkiAgent) ? gatherCPAOpts(session) : gatherOpts(session));
+    const gather = twiml.gather(isSakkiAgent ? gatherSakkiOpts(session) : isCPAAgent ? gatherCPAOpts(session) : gatherOpts(session));
     const fallbackReply = (isCPAAgent || isSakkiAgent)
       ? "I didn't quite catch that. Could you say that again?"
       : "Sorry, I didn't get that. What would you like?";
@@ -1505,7 +1505,7 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
 
     // Not done — speak reply and keep listening
-    const gather = twiml.gather(gatherCPAOpts(session));
+    const gather = twiml.gather(gatherSakkiOpts(session));
     await sayWithElevenLabs(gather, reply, { session, callSid });
     twiml.redirect('/twilio/assistant');
 

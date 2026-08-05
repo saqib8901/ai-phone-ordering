@@ -232,6 +232,31 @@ function gatherMessageOpts(session) {
 }
 
 /**
+ * Get Twilio gather options optimized for Sakki (fast, snappy IT shop)
+ * Short silence timeout so callers don't wait; barge-in on so they can interrupt.
+ * @param {Object} session - Session object
+ * @returns {Object} Gather options
+ */
+function gatherSakkiOpts(session) {
+  const langKey = session?.langKey || DEFAULT_LANG_KEY;
+  const lang = getLanguage(langKey);
+
+  return {
+    input: 'speech',
+    action: '/twilio/assistant',
+    method: 'POST',
+    timeout: 5,
+    language: lang.code,
+    speechTimeout: 1,
+    bargeIn: true,
+    speechModel: 'phone_call',
+    enhanced: true,
+    profanityFilter: false,
+    hints: 'computer, laptop, phone, screen, repair, hours, location, price, sales, camera, security, IT, voicemail, yes, no'
+  };
+}
+
+/**
  * Say text with SSML formatting (Polly) or play audio (ElevenLabs)
  * @param {Object} target - Twilio response or gather object
  * @param {string} text - Text to say
@@ -311,6 +336,7 @@ async function sayWithElevenLabs(target, text, opts = {}) {
 module.exports = {
   gatherOpts,
   gatherCPAOpts,
+  gatherSakkiOpts,
   gatherPhoneOpts,
   gatherEmailOpts,
   gatherMessageOpts,

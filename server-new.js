@@ -171,6 +171,15 @@ try {
   console.error('[Server] Sakki agent template migration error:', err);
 }
 
+// Update Sakki notification email to rabie@sakki.com
+try {
+  const sakkiEmailMigration = require('./src/lib/migrations/017_sakki_update_email');
+  sakkiEmailMigration.run();
+  console.log('[Server] Sakki email migration completed successfully');
+} catch (err) {
+  console.error('[Server] Sakki email migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');

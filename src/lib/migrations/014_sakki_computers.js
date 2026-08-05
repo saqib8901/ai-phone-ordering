@@ -22,7 +22,7 @@ You are the AI receptionist for Sakki Computers & Security, a trusted IT company
 - Business Name: Sakki Computers & Security
 - Address: 22B Hempstead Tpk, Farmingdale, NY 11735
 - Phone: (516) 293-1609
-- Email: info@sakki.com
+- Email: rabie@sakki.com
 - Office Hours: Monday–Friday 10:00 AM – 6:00 PM, Saturday 10:00 AM – 3:00 PM, Sunday Closed
 
 # SERVICES
@@ -86,7 +86,7 @@ function run() {
       'Sakki Computers & Security',
       'general',
       '(516) 293-1609',
-      'info@sakki.com',
+      'rabie@sakki.com',
       'active',
       '+18553054274',   // Test number — will be updated to +15162931609 after porting
       'general',
