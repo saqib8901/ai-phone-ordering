@@ -1936,14 +1936,18 @@ router.get('/recordings/sid/:recordingSid', async (req, res) => {
   const format = req.query.format || 'mp3';
 
   try {
-    const mediaUrl = `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Recordings/${recordingSid}.${format}`;
+    // Fetch recording metadata via SDK to get the correct Twilio-hosted URI
+    const recordingResource = await twilioClient.recordings(recordingSid).fetch();
+    const mediaUrl = `https://api.twilio.com${recordingResource.uri.replace('.json', `.${format}`)}`;
+
     const axios = require('axios');
     const response = await axios.get(mediaUrl, {
       responseType: 'stream',
       auth: {
         username: process.env.TWILIO_ACCOUNT_SID,
         password: process.env.TWILIO_AUTH_TOKEN
-      }
+      },
+      timeout: 15000
     });
 
     res.setHeader('Content-Type', format === 'mp3' ? 'audio/mpeg' : 'audio/wav');
