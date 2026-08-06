@@ -1794,7 +1794,13 @@ router.post('/voicemail-saved', async (req, res) => {
 
   const dbMulti = require('../lib/database-multitenant');
   const session = getSession(callSid);
-  const notifyEmail = session?.tenant?.email || session?.tenantSettings?.email || process.env.SAKKI_NOTIFY_EMAIL;
+  const primaryEmail = session?.tenant?.email || session?.tenantSettings?.email || process.env.SAKKI_NOTIFY_EMAIL;
+  let ccEmails = [];
+  try {
+    const sj = JSON.parse(session?.tenantSettings?.settings_json || '{}');
+    if (Array.isArray(sj.ccEmails)) ccEmails = sj.ccEmails;
+  } catch (_) {}
+  const notifyEmail = [primaryEmail, ...ccEmails].filter(Boolean).join(', ');
 
   // Persist in call_recordings so the proxy endpoint can serve the audio
   try {

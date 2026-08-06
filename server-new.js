@@ -180,6 +180,15 @@ try {
   console.error('[Server] Sakki email migration error:', err);
 }
 
+// Add CC emails to Sakki voicemail notifications
+try {
+  const sakkiCcMigration = require('./src/lib/migrations/018_sakki_cc_emails');
+  sakkiCcMigration.run();
+  console.log('[Server] Sakki CC emails migration completed successfully');
+} catch (err) {
+  console.error('[Server] Sakki CC emails migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
