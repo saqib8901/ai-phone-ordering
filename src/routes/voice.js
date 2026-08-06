@@ -269,8 +269,6 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   callLogger.startCall(callSid, customerPhone, tenant.id);
   stateMachine.initialize(callSid, false);
 
-  // Set flag to start recording after response is sent
-  const shouldRecord = process.env.ENABLE_CALL_RECORDING === 'true' && !isTestCall;
   const recordingBaseUrl = process.env.BASE_URL || 'https://ai-phone-ordering.onrender.com';
 
   const twiml = new twilio.twiml.VoiceResponse();
@@ -282,6 +280,9 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Configure gather options based on agent template
   const isCPATemplate = agentTemplateKey === 'cpa';
   const isSakkiTemplate = agentTemplateKey === 'sakki';
+
+  // Record Sakki calls automatically; other tenants require ENABLE_CALL_RECORDING env var
+  const shouldRecord = !isTestCall && (isSakkiTemplate || process.env.ENABLE_CALL_RECORDING === 'true');
 
   // During business hours, forward Sakki calls straight to the real shop — no AI
   // DISABLED for testing — re-enable when ready to go live
