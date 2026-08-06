@@ -1934,13 +1934,28 @@ router.get('/recordings/:callSid', async (req, res) => {
 router.get('/recordings/sid/:recordingSid', async (req, res) => {
   const { recordingSid } = req.params;
   const format = req.query.format || 'mp3';
+  const axios = require('axios');
 
   try {
-    // Fetch recording metadata via SDK to get the correct Twilio-hosted URI
-    const recordingResource = await twilioClient.recordings(recordingSid).fetch();
-    const mediaUrl = `https://api.twilio.com${recordingResource.uri.replace('.json', `.${format}`)}`;
+    // Strategy 1: use the recording_url stored from Twilio's callback (most reliable)
+    const dbMulti = require('../lib/database-multitenant');
+    const row = dbMulti.db.prepare(
+      'SELECT recording_url FROM call_recordings WHERE recording_sid = ? LIMIT 1'
+    ).get(recordingSid);
 
-    const axios = require('axios');
+    let mediaUrl;
+    if (row?.recording_url) {
+      // Twilio stores URL without extension; append format
+      mediaUrl = row.recording_url.replace(/\.(mp3|wav)$/, '') + `.${format}`;
+      console.log(`[Recording Proxy] Using stored URL for ${recordingSid}: ${mediaUrl}`);
+    } else {
+      // Strategy 2: ask Twilio SDK for the URI
+      console.log(`[Recording Proxy] No DB row for ${recordingSid}, fetching from Twilio SDK`);
+      const recordingResource = await twilioClient.recordings(recordingSid).fetch();
+      mediaUrl = `https://api.twilio.com${recordingResource.uri.replace('.json', `.${format}`)}`;
+      console.log(`[Recording Proxy] SDK URI for ${recordingSid}: ${mediaUrl}`);
+    }
+
     const response = await axios.get(mediaUrl, {
       responseType: 'stream',
       auth: {
@@ -1954,8 +1969,11 @@ router.get('/recordings/sid/:recordingSid', async (req, res) => {
     res.setHeader('Content-Disposition', `inline; filename="voicemail-${recordingSid}.${format}"`);
     response.data.pipe(res);
   } catch (err) {
-    console.error(`[Recording Proxy] Error fetching recording SID ${recordingSid}:`, err.message);
-    res.status(500).json({ error: 'Failed to fetch recording' });
+    console.error(`[Recording Proxy] Error fetching ${recordingSid}:`, err.message);
+    if (err.response) {
+      console.error(`[Recording Proxy] Twilio status: ${err.response.status}`, err.response.data);
+    }
+    res.status(500).json({ error: 'Failed to fetch recording', detail: err.message });
   }
 });
 
