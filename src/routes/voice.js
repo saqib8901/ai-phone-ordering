@@ -1937,31 +1937,44 @@ router.get('/recordings/sid/:recordingSid', async (req, res) => {
   const axios = require('axios');
 
   try {
-    // Strategy 1: use the recording_url stored from Twilio's callback (most reliable)
     const dbMulti = require('../lib/database-multitenant');
     const row = dbMulti.db.prepare(
       'SELECT recording_url FROM call_recordings WHERE recording_sid = ? LIMIT 1'
     ).get(recordingSid);
 
     let mediaUrl;
+    let accountSid = process.env.TWILIO_ACCOUNT_SID;
+    let authToken = process.env.TWILIO_AUTH_TOKEN;
+
     if (row?.recording_url) {
-      // Twilio stores URL without extension; append format
       mediaUrl = row.recording_url.replace(/\.(mp3|wav)$/, '') + `.${format}`;
-      console.log(`[Recording Proxy] Using stored URL for ${recordingSid}: ${mediaUrl}`);
+
+      // Extract account SID from the stored URL so we auth with the right account.
+      // Sakki uses its own Twilio account (ACc150...) — different from the main account.
+      const match = row.recording_url.match(/\/Accounts\/([^/]+)\//);
+      if (match) {
+        const urlAccountSid = match[1];
+        if (urlAccountSid !== accountSid) {
+          // Look up the auth token for this account in tenant_settings
+          const credRow = dbMulti.db.prepare(
+            'SELECT twilio_auth_token FROM tenant_settings WHERE twilio_account_sid = ? LIMIT 1'
+          ).get(urlAccountSid);
+          if (credRow?.twilio_auth_token) {
+            accountSid = urlAccountSid;
+            authToken = credRow.twilio_auth_token;
+            console.log(`[Recording Proxy] Using per-tenant credentials for account ${accountSid}`);
+          }
+        }
+      }
     } else {
-      // Strategy 2: ask Twilio SDK for the URI
-      console.log(`[Recording Proxy] No DB row for ${recordingSid}, fetching from Twilio SDK`);
       const recordingResource = await twilioClient.recordings(recordingSid).fetch();
       mediaUrl = `https://api.twilio.com${recordingResource.uri.replace('.json', `.${format}`)}`;
-      console.log(`[Recording Proxy] SDK URI for ${recordingSid}: ${mediaUrl}`);
     }
 
+    console.log(`[Recording Proxy] Fetching ${mediaUrl} with account ${accountSid}`);
     const response = await axios.get(mediaUrl, {
       responseType: 'stream',
-      auth: {
-        username: process.env.TWILIO_ACCOUNT_SID,
-        password: process.env.TWILIO_AUTH_TOKEN
-      },
+      auth: { username: accountSid, password: authToken },
       timeout: 15000
     });
 
@@ -1970,9 +1983,7 @@ router.get('/recordings/sid/:recordingSid', async (req, res) => {
     response.data.pipe(res);
   } catch (err) {
     console.error(`[Recording Proxy] Error fetching ${recordingSid}:`, err.message);
-    if (err.response) {
-      console.error(`[Recording Proxy] Twilio status: ${err.response.status}`, err.response.data);
-    }
+    if (err.response) console.error(`[Recording Proxy] Status: ${err.response.status}`);
     res.status(500).json({ error: 'Failed to fetch recording', detail: err.message });
   }
 });
