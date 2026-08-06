@@ -1819,7 +1819,9 @@ router.post('/voicemail-saved', async (req, res) => {
   // Email the owner
   if (notifyEmail && recordingUrl) {
     const baseUrl = process.env.BASE_URL || 'https://ai-phone-ordering-tv3y.onrender.com';
-    const playbackUrl = `${baseUrl}/twilio/recordings/${callSid}`;
+    // Use recording SID in URL so the link stays valid even if the full-call
+    // recording later overwrites the call_recordings row for this callSid
+    const playbackUrl = `${baseUrl}/twilio/recordings/sid/${recordingSid}`;
     (async () => {
       try {
         await emailService.sendVoicemailEmail({
@@ -1919,6 +1921,36 @@ router.get('/recordings/:callSid', async (req, res) => {
 
   } catch (err) {
     console.error(`[Recording Proxy] Error fetching recording for ${callSid}:`, err.message);
+    res.status(500).json({ error: 'Failed to fetch recording' });
+  }
+});
+
+/**
+ * GET /twilio/recordings/sid/:recordingSid
+ * Proxy a recording looked up by its Twilio recording SID.
+ * Used in voicemail emails so the link stays valid after the full-call
+ * recording overwrites the call_recordings row for the same callSid.
+ */
+router.get('/recordings/sid/:recordingSid', async (req, res) => {
+  const { recordingSid } = req.params;
+  const format = req.query.format || 'mp3';
+
+  try {
+    const mediaUrl = `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Recordings/${recordingSid}.${format}`;
+    const axios = require('axios');
+    const response = await axios.get(mediaUrl, {
+      responseType: 'stream',
+      auth: {
+        username: process.env.TWILIO_ACCOUNT_SID,
+        password: process.env.TWILIO_AUTH_TOKEN
+      }
+    });
+
+    res.setHeader('Content-Type', format === 'mp3' ? 'audio/mpeg' : 'audio/wav');
+    res.setHeader('Content-Disposition', `inline; filename="voicemail-${recordingSid}.${format}"`);
+    response.data.pipe(res);
+  } catch (err) {
+    console.error(`[Recording Proxy] Error fetching recording SID ${recordingSid}:`, err.message);
     res.status(500).json({ error: 'Failed to fetch recording' });
   }
 });
