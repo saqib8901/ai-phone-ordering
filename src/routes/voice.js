@@ -242,9 +242,10 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Initialize session with tenant context
   const session = getSession(callSid);
 
-  // Twilio can re-request /voice for a call already in progress (e.g. fallback after a
-  // mid-call webhook error). Resume the conversation instead of re-greeting/re-logging.
-  if (session.messages?.length > 0) {
+  // CPA only: Twilio can re-request /voice for a call already in progress (e.g. fallback
+  // after a mid-call webhook error). Resume the conversation instead of re-greeting/re-logging.
+  const isCPATenant = (tenant.agent_template_key || tenantSettings?.agent_template_key) === 'cpa';
+  if (isCPATenant && session.messages?.length > 0) {
     console.warn(`[Voice] ${callSid} re-entered /voice mid-call — resuming via /twilio/assistant`);
     const twiml = new twilio.twiml.VoiceResponse();
     twiml.redirect('/twilio/assistant');
