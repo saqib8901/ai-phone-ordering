@@ -2607,7 +2607,7 @@ function getCPAFastResponse(speech, session) {
   }
 
   // TRIGGER: User wants to leave a message
-  if (/\b(leave.*message|take.*message)\b/i.test(lower) ||
+  if (/\b(leave.*message|take.*message|voice ?mail)\b/i.test(lower) ||
       (/\bmessage\b/i.test(lower) && !isInMessageFlow)) {
     // Initialize message flow in session
     if (!session.cpaMessageFlow) {

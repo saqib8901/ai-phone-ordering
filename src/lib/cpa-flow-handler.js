@@ -379,7 +379,7 @@ function classifyIntent(userInput, conversationHistory = []) {
   }
 
   // Message keywords
-  const messageKeywords = ['leave a message', 'take a message', 'call me back', 'callback', 'message'];
+  const messageKeywords = ['leave a message', 'take a message', 'call me back', 'callback', 'message', 'voicemail', 'voice mail'];
   if (messageKeywords.some(kw => lowerInput.includes(kw))) {
     return 'message';
   }

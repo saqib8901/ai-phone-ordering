@@ -241,6 +241,16 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
 
   // Initialize session with tenant context
   const session = getSession(callSid);
+
+  // Twilio can re-request /voice for a call already in progress (e.g. fallback after a
+  // mid-call webhook error). Resume the conversation instead of re-greeting/re-logging.
+  if (session.messages?.length > 0) {
+    console.warn(`[Voice] ${callSid} re-entered /voice mid-call — resuming via /twilio/assistant`);
+    const twiml = new twilio.twiml.VoiceResponse();
+    twiml.redirect('/twilio/assistant');
+    return res.type('text/xml').send(twiml.toString());
+  }
+
   session.tenantId = tenant.id;
   session.tenantName = tenant.business_name;
   session.tenant = tenant; // Store full tenant object for agent_template_key access
@@ -1315,7 +1325,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
     }
 
     // Classify intent for CPA flows
-    if (!session.cpaIntent) {
+    // Re-classify while intent is unknown (first utterance is often garbled STT)
+    if (!session.cpaIntent || session.cpaIntent === 'unknown') {
       session.cpaIntent = cpaFlowHandler.classifyIntent(speech, session.messages);
       console.log(`[CPA Flow] Intent classified as: ${session.cpaIntent}`);
     }
