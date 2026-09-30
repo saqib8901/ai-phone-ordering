@@ -432,7 +432,9 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
   // Check for Deepgram transcription (for email collection)
   // If Deepgram is active and has a result, compare with Twilio's STT
-  if (session.deepgramStreamActive && session.deepgramEmailTranscript) {
+  // Never apply the email transcript to a CPA message recording (Deepgram picks up TTS echo)
+  const isRecordingCPAMessage = !!session.cpaMessageFlow?.collectedData?.awaiting_message;
+  if (session.deepgramStreamActive && session.deepgramEmailTranscript && !isRecordingCPAMessage) {
     const deepgramResult = session.deepgramEmailTranscript;
     const twilioResult = speech;
 
@@ -978,7 +980,8 @@ router.post('/assistant', twilioWebhookAuth, async (req, res) => {
 
         // Stop Deepgram stream after message flow email is collected (saves resources)
         const msgDataCheck = session.cpaMessageFlow.collectedData;
-        if (session.deepgramStreamActive && msgDataCheck.email && !msgDataCheck.awaiting_message) {
+        // Stop as soon as email is in — the same turn sets awaiting_message, so don't gate on it
+        if (session.deepgramStreamActive && msgDataCheck.email) {
           console.log(`[Voice] Message flow email collected, stopping Deepgram stream for call ${callSid}`);
           const stopStream = twiml.stop();
           stopStream.stream({ name: 'deepgram-email' });

@@ -120,7 +120,8 @@ class CRMService {
     try {
       // 1. Sync contact/patient (if enabled and we have phone number)
       // Check if contact was already created during booking (prevents duplicates)
-      const existingContactId = appointmentData?.ghlContactId;
+      // CPA message flow creates its own contact too (session.cpaMessageFlow.ghlContactId)
+      const existingContactId = appointmentData?.ghlContactId || session?.cpaMessageFlow?.ghlContactId;
 
       if (existingContactId) {
         // Reuse the contact created during booking - don't create a new one
