@@ -343,14 +343,17 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
   // Mark greeting as given - prevents repeating the greeting later
   session.greetingGiven = true;
 
-  // Start recording AFTER response is sent (ensures call is in-progress)
-  if (shouldRecord) {
+  // Start recording AFTER response is sent — Sakki only, using its own Twilio credentials
+  if (shouldRecord && isSakkiTemplate) {
     res.on('finish', () => {
-      // Wait 5 seconds after TwiML is sent for Twilio to process and put call in-progress
       setTimeout(async () => {
         try {
-          // First check call status
-          const callStatus = await twilioClient.calls(callSid).fetch();
+          // Use Sakki's per-tenant Twilio credentials (stored in tenant_settings)
+          const recAccountSid = tenantSettings?.twilio_account_sid || process.env.TWILIO_ACCOUNT_SID;
+          const recAuthToken  = tenantSettings?.twilio_auth_token  || process.env.TWILIO_AUTH_TOKEN;
+          const recClient = twilio(recAccountSid, recAuthToken);
+
+          const callStatus = await recClient.calls(callSid).fetch();
           console.log(`[Recording] Call ${callSid} status: ${callStatus.status}`);
 
           if (callStatus.status !== 'in-progress') {
@@ -358,7 +361,7 @@ router.post('/voice', twilioWebhookAuth, async (req, res) => {
             return;
           }
 
-          const recording = await twilioClient.calls(callSid).recordings.create({
+          const recording = await recClient.calls(callSid).recordings.create({
             recordingStatusCallback: `${recordingBaseUrl}/twilio/recording-complete`,
             recordingStatusCallbackMethod: 'POST',
           });
