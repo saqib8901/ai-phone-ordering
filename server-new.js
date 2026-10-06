@@ -189,6 +189,15 @@ try {
   console.error('[Server] Sakki CC emails migration error:', err);
 }
 
+// Pause / resume AHAD&CO CPA tenant
+try {
+  const ahadPauseMigration = require('./src/lib/migrations/019_ahad_cpa_pause');
+  ahadPauseMigration.run();
+  console.log('[Server] AHAD CPA pause migration completed successfully');
+} catch (err) {
+  console.error('[Server] AHAD CPA pause migration error:', err);
+}
+
 // Services
 const squareService = require('./src/services/square');
 const openaiService = require('./src/services/openai');
